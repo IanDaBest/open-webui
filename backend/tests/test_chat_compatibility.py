@@ -1,0 +1,459 @@
+"""SQLite upgrade compatibility using synthetic data and the existing chat entry points.
+
+For the browser case, build the frontend and install the project's pinned Playwright
+package and its Chromium browser. Set PLAYWRIGHT_CHROMIUM_EXECUTABLE to use a local Chromium.
+"""
+
+import json
+import os
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+import bcrypt
+import httpx
+import pytest
+
+BACKEND = Path(__file__).resolve().parents[1]
+# Last revision with share snapshots stored as chat rows owned by shared-<chat id>.
+LEGACY_REVISION = 'e1f2a3b4c5d6'
+TIMESTAMP = 1776000000
+UPDATED_AT = TIMESTAMP + 60
+OWNER = 'fixture-owner'
+READER = 'fixture-reader'
+OWNER_EMAIL = 'owner@example.test'
+READER_EMAIL = 'reader@example.test'
+PASSWORD = 'Synthetic fixture password'
+SHARE_TOKEN = 'old-share-token'
+CHATS = '/api/v1/chats'
+TAG = 'astronomy'
+VARIABLES = {'topic': 'Mars'}
+
+
+def message(id, role, content, parent=None, children=()):
+    return {
+        'id': id,
+        'role': role,
+        'content': content,
+        'parentId': parent,
+        'childrenIds': list(children),
+        'timestamp': TIMESTAMP,
+        **({'done': True} if role == 'assistant' else {}),
+    }
+
+
+def chat(title, current, *messages, **fields):
+    return {
+        'title': title,
+        'models': ['fixture-model'],
+        'history': {'currentId': current, 'messages': {item['id']: item for item in messages}},
+        **fields,
+    }
+
+
+ROOT = message('question', 'user', 'Name a moon of Mars.', children=('first',))
+FIRST = message('first', 'assistant', 'Phobos.', parent='question')
+ALTERNATE = message('alternate', 'assistant', 'Deimos.', parent='question')
+LINEAR = chat('Single-parent chat', 'first', ROOT, FIRST)
+BRANCHED = chat(
+    'Chat with alternate replies', 'first', {**ROOT, 'childrenIds': ['alternate', 'first']}, FIRST, ALTERNATE
+)
+SAVED_CLONE = {
+    **BRANCHED,
+    'title': f'Clone of {BRANCHED["title"]}',
+    'originalChatId': 'branched',
+    'branchPointMessageId': 'first',
+}
+FORK = chat(
+    f'{BRANCHED["title"]} (fork)',
+    'alternate',
+    {**ROOT, 'childrenIds': ['alternate']},
+    ALTERNATE,
+    originalChatId='branched',
+    branchPointMessageId='alternate',
+)
+SNAPSHOT = chat('Shared before an edit', 'first', ROOT, {**FIRST, 'content': 'One example is Phobos.'})
+LEGACY_LIST = {
+    'title': 'Saved as a message list',
+    'models': LINEAR['models'],
+    'messages': [
+        {key: ROOT[key] for key in ('role', 'content', 'timestamp')},
+        {key: FIRST[key] for key in ('id', 'role', 'content', 'timestamp', 'done')},
+    ],
+}
+
+
+def seed_legacy_database(path):
+    with closing(sqlite3.connect(path)) as db, db:
+        password_hash = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt()).decode()
+        for user_id, name, email, role in (
+            (OWNER, 'Fixture Owner', OWNER_EMAIL, 'admin'),
+            (READER, 'Fixture Reader', READER_EMAIL, 'user'),
+        ):
+            db.execute(
+                'INSERT INTO user (id, name, email, role, created_at, updated_at, last_active_at, settings) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                (
+                    user_id,
+                    name,
+                    email,
+                    role,
+                    TIMESTAMP,
+                    TIMESTAMP,
+                    TIMESTAMP,
+                    json.dumps({'ui': {'showChangelog': False}}),
+                ),
+            )
+            db.execute(
+                'INSERT INTO auth (id, email, password, active) VALUES (?, ?, ?, 1)', (user_id, email, password_hash)
+            )
+        for id, owner, data, share_id in (
+            ('linear', OWNER, LINEAR, None),
+            ('branched', OWNER, BRANCHED, SHARE_TOKEN),
+            ('saved-clone', OWNER, SAVED_CLONE, None),
+            ('legacy-list', OWNER, LEGACY_LIST, None),
+            ('share-source', OWNER, LINEAR, None),
+            (SHARE_TOKEN, 'shared-branched', SNAPSHOT, None),
+        ):
+            db.execute(
+                'INSERT INTO chat (id, user_id, title, chat, created_at, updated_at, share_id, archived, pinned, meta) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, '{}')",
+                (id, owner, data['title'], json.dumps(data), TIMESTAMP, TIMESTAMP, share_id),
+            )
+        db.execute('INSERT INTO tag (id, name, user_id) VALUES (?, ?, ?)', (TAG, TAG, OWNER))
+        db.execute(
+            'UPDATE chat SET pinned = 1, archived = 1, updated_at = ?, meta = ? WHERE id = ?',
+            (UPDATED_AT, json.dumps({'tags': [TAG]}), 'branched'),
+        )
+        # A list entry without an id can still have an indexed row with a stable id.
+        db.executemany(
+            'INSERT INTO chat_message (id, chat_id, user_id, role, parent_id, content, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                (
+                    'linear-first',
+                    'linear',
+                    OWNER,
+                    'assistant',
+                    'question',
+                    json.dumps('Old indexed reply.'),
+                    TIMESTAMP,
+                    TIMESTAMP,
+                ),
+                (
+                    'legacy-list-question',
+                    'legacy-list',
+                    OWNER,
+                    'user',
+                    None,
+                    json.dumps(ROOT['content']),
+                    TIMESTAMP,
+                    TIMESTAMP,
+                ),
+                (
+                    'legacy-list-first',
+                    'legacy-list',
+                    OWNER,
+                    'assistant',
+                    'question',
+                    json.dumps(FIRST['content']),
+                    TIMESTAMP + 1,
+                    TIMESTAMP + 1,
+                ),
+            ],
+        )
+
+
+@pytest.fixture(scope='module')
+def chat_server(tmp_path_factory):
+    data_dir = tmp_path_factory.mktemp('chat-compatibility')
+    database = data_dir / 'webui.db'
+    env = {
+        'PATH': os.environ.get('PATH', os.defpath),
+        'PYTHONPATH': str(BACKEND),
+        'PYTHON_DOTENV_DISABLED': '1',
+        'DATA_DIR': str(data_dir),
+        'DATABASE_URL': f'sqlite:///{database}',
+        'STATIC_DIR': str(data_dir / 'static'),
+        'FRONTEND_BUILD_DIR': str(BACKEND.parent / 'build'),
+        'WEBUI_SECRET_KEY': secrets.token_urlsafe(32),
+        'OFFLINE_MODE': 'true',
+        'RAG_EMBEDDING_MODEL': '',
+        'ENABLE_OLLAMA_API': 'false',
+        'ENABLE_OPENAI_API': 'false',
+        'ENABLE_VERSION_UPDATE_CHECK': 'false',
+    }
+    subprocess.run(
+        [sys.executable, '-m', 'alembic', 'upgrade', LEGACY_REVISION],
+        cwd=BACKEND / 'open_webui',
+        env=env,
+        check=True,
+        timeout=60,
+    )
+    seed_legacy_database(database)
+
+    log_path = data_dir / 'server.log'
+    with socket.socket() as listener, log_path.open('w') as log:
+        listener.bind(('127.0.0.1', 0))
+        base_url = f'http://127.0.0.1:{listener.getsockname()[1]}'
+        fd = listener.fileno()
+        with subprocess.Popen(
+            [sys.executable, '-m', 'uvicorn', 'open_webui.main:app', '--fd', str(fd)],
+            cwd=BACKEND,
+            env=env,
+            pass_fds=(fd,),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        ) as server:
+            listener.close()
+            try:
+                with httpx.Client(base_url=base_url, trust_env=False) as probe:
+                    deadline = time.monotonic() + 90
+                    while server.poll() is None and time.monotonic() < deadline:
+                        try:
+                            if probe.get('/ready').is_success:
+                                break
+                        except httpx.TransportError:
+                            pass
+                        time.sleep(0.2)
+                    else:
+                        pytest.fail(f'Open WebUI failed to start:\n{log_path.read_text()}')
+                yield base_url
+            finally:
+                if server.poll() is None:
+                    server.terminate()
+                    try:
+                        server.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+
+
+@pytest.fixture(scope='module')
+def anonymous(chat_server):
+    with httpx.Client(base_url=chat_server, trust_env=False) as client:
+        yield client
+
+
+def sign_in(client, email, user_id):
+    user = read_json(client.post('/api/v1/auths/signin', json={'email': email, 'password': PASSWORD}))
+    assert user['id'] == user_id
+    client.headers['Authorization'] = f'Bearer {user["token"]}'
+
+
+@pytest.fixture(scope='module')
+def owner(chat_server):
+    with httpx.Client(base_url=chat_server, trust_env=False) as client:
+        sign_in(client, OWNER_EMAIL, OWNER)
+        yield client
+
+
+@pytest.fixture(scope='module')
+def reader(chat_server):
+    with httpx.Client(base_url=chat_server, trust_env=False) as client:
+        sign_in(client, READER_EMAIL, READER)
+        yield client
+
+
+def read_json(response):
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def assert_chat(actual, expected):
+    assert actual['title'] == expected['title']
+    record = actual['chat']
+    for key in expected.keys() - {'history'}:
+        assert record[key] == expected[key]
+    actual_history = record['history']
+    expected_history = expected['history']
+    assert actual_history['currentId'] == expected_history['currentId']
+    assert actual_history['messages'].keys() == expected_history['messages'].keys()
+    for id, expected_message in expected_history['messages'].items():
+        actual_message = actual_history['messages'][id]
+        for key, value in expected_message.items():
+            assert actual_message.get(key) == value, (id, key)
+
+
+@pytest.mark.parametrize(
+    ('id', 'expected'),
+    [('linear', LINEAR), ('saved-clone', SAVED_CLONE), ('legacy-list', {**LINEAR, 'title': LEGACY_LIST['title']})],
+)
+def test_reopen_legacy_chat(owner, id, expected):
+    opened = read_json(owner.get(f'{CHATS}/{id}'))
+    assert opened['id'] == id
+    assert opened['user_id'] == OWNER
+    assert opened['created_at'] == TIMESTAMP
+    assert opened['current_message_id'] == expected['history']['currentId']
+    assert_chat(opened, expected)
+
+
+def test_fork_alternate_reply_after_upgrade(owner):
+    forked = read_json(owner.post(f'{CHATS}/branched/fork', json={'message_id': 'alternate'}))
+    assert forked['id'] != 'branched'
+    assert forked['meta']['forked_from'] == 'branched'
+    assert forked['meta']['forked_from_message_id'] == 'alternate'
+    assert_chat(read_json(owner.get(f'{CHATS}/{forked["id"]}')), FORK)
+    assert_chat(read_json(owner.get(f'{CHATS}/branched')), BRANCHED)
+
+
+def test_import_legacy_message_list(owner):
+    legacy_chat = {
+        'title': 'Legacy list import',
+        'models': ['fixture-model'],
+        'messages': [
+            {key: value for key, value in item.items() if key not in ('parentId', 'childrenIds')}
+            for item in (ROOT, FIRST)
+        ],
+    }
+    [imported] = read_json(owner.post(f'{CHATS}/import', json={'chats': [{'chat': legacy_chat}]}))
+    opened = read_json(owner.get(f'{CHATS}/{imported["id"]}'))
+    assert opened['user_id'] == OWNER
+    assert_chat(opened, {**LINEAR, 'title': legacy_chat['title']})
+
+
+def test_export_and_reimport_upgraded_history(owner):
+    # The legacy schema predates chat variables. Add one through the current chat API.
+    read_json(owner.post(f'{CHATS}/branched', json={'chat': {}, 'variables': VARIABLES}))
+    response = owner.get(f'{CHATS}/all')
+    assert response.status_code == 200, response.text
+    assert response.headers['content-type'] == 'application/x-ndjson'
+    exported = {row['id']: row for row in map(json.loads, response.iter_lines())}
+    assert SHARE_TOKEN not in exported
+    for id, expected in [('linear', LINEAR), ('branched', BRANCHED), ('saved-clone', SAVED_CLONE)]:
+        assert_chat(exported[id], expected)
+        assert exported[id]['created_at'] == TIMESTAMP
+    expected_metadata = {
+        'pinned': True,
+        'archived': True,
+        'variables': VARIABLES,
+        'created_at': TIMESTAMP,
+        'updated_at': UPDATED_AT,
+    }
+    assert {key: exported['branched'][key] for key in expected_metadata} == expected_metadata
+    assert exported['branched']['meta']['tags'] == [TAG]
+
+    # The Data Controls import sends chat history and selected metadata from the export.
+    fields = ('chat', 'meta', 'variables', 'pinned', 'archived', 'folder_id', 'created_at', 'updated_at')
+    import_record = {key: exported['branched'][key] for key in fields}
+    [imported] = read_json(owner.post(f'{CHATS}/import', json={'chats': [import_record]}))
+    assert imported['id'] != 'branched'
+    assert imported['share_id'] is None
+    reopened = read_json(owner.get(f'{CHATS}/{imported["id"]}'))
+    assert_chat(reopened, BRANCHED)
+    assert {key: reopened[key] for key in expected_metadata} == expected_metadata
+    assert reopened['meta']['tags'] == [TAG]
+
+
+def test_legacy_share_opens_and_refreshes_with_same_token(owner, reader, anonymous):
+    path = f'{CHATS}/share/{SHARE_TOKEN}'
+    assert anonymous.get(path).status_code == 401
+    snapshot = read_json(reader.get(path))
+    assert snapshot['share_id'] == SHARE_TOKEN
+    assert snapshot['write_access'] is False
+    assert_chat(snapshot, SNAPSHOT)
+
+    refreshed = read_json(owner.post(f'{CHATS}/branched/share'))
+    assert refreshed['share_id'] == SHARE_TOKEN
+    assert anonymous.get(path).status_code == 401
+    snapshot = read_json(reader.get(path))
+    assert snapshot['share_id'] == SHARE_TOKEN
+    assert snapshot['write_access'] is False
+    assert_chat(snapshot, BRANCHED)
+
+
+def test_create_shared_snapshot_from_upgraded_chat(owner, anonymous):
+    source = f'{CHATS}/share-source'
+    shared = read_json(owner.post(f'{source}/share'))
+    token = shared['share_id']
+    assert token and token != 'share-source'
+    read_json(
+        owner.post(
+            f'{CHATS}/shared/share-source/access/update',
+            json={'access_grants': [{'principal_type': 'anyone', 'principal_id': '*', 'permission': 'read'}]},
+        )
+    )
+    edited = {**FIRST, 'content': 'Phobos is the larger Martian moon.'}
+    updated = chat(LINEAR['title'], 'first', ROOT, edited)
+    read_json(owner.post(f'{source}/messages/first', json={'content': edited['content']}))
+    assert_chat(read_json(owner.get(source)), updated)
+
+    path = f'{CHATS}/share/{token}'
+    snapshot = read_json(anonymous.get(path))
+    assert snapshot['write_access'] is False
+    assert_chat(snapshot, LINEAR)
+
+    refreshed = read_json(owner.post(f'{source}/share'))
+    assert refreshed['share_id'] == token
+    assert_chat(read_json(anonymous.get(path)), updated)
+
+
+def test_upgraded_chat_in_browser(chat_server, tmp_path):
+    playwright = pytest.importorskip('playwright.sync_api')
+    if not (BACKEND.parent / 'build' / 'index.html').is_file():
+        pytest.skip('Run npm run build to exercise the browser entry points')
+
+    with playwright.sync_playwright() as runner:
+        browser = runner.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+        page = browser.new_page(locale='en-US', accept_downloads=True)
+        expect = playwright.expect
+
+        page.goto(f'{chat_server}/auth?redirect=%2Fc%2Fbranched')
+        page.get_by_placeholder('Enter Your Email').fill(OWNER_EMAIL)
+        page.get_by_placeholder('Enter Your Password').fill(PASSWORD)
+        page.get_by_role('button', name='Sign in', exact=True).click()
+        expect(page).to_have_url(f'{chat_server}/c/branched')
+        expect(page.get_by_text(FIRST['content'], exact=True)).to_be_visible()
+        page.get_by_role('button', name='Previous message').click()
+        expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+
+        with page.expect_response(f'{chat_server}{CHATS}/branched/fork') as fork_response:
+            page.get_by_role('button', name='Fork chat', exact=True).click()
+        assert fork_response.value.ok
+        forked = fork_response.value.json()
+        fork_url = f'{chat_server}/c/{forked["id"]}'
+        expect(page).to_have_url(fork_url)
+        expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+        expect(page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
+
+        page.goto(f'{fork_url}?settings=data_controls')
+        settings = page.get_by_role('dialog', name='Settings')
+        settings.get_by_role('tab', name='Data Controls', exact=True).click()
+        with page.expect_download() as download:
+            settings.get_by_role('button', name='Export Chats', exact=True).click()
+        archive = tmp_path / download.value.suggested_filename
+        download.value.save_as(archive)
+        exported = {row['id']: row for row in json.loads(archive.read_text())}
+        assert_chat(exported[forked['id']], FORK)
+
+        with page.expect_response(f'{chat_server}{CHATS}/import') as import_response:
+            with page.expect_file_chooser() as chooser:
+                settings.get_by_role('button', name='Import Chats', exact=True).click()
+            chooser.value.set_files(archive)
+        assert import_response.value.ok
+        imported = import_response.value.json()
+        assert len(imported) == len(exported)
+        imported_fork = imported[list(exported).index(forked['id'])]
+        assert imported_fork['id'] not in exported
+        assert_chat(imported_fork, FORK)
+        page.goto(f'{chat_server}/c/{imported_fork["id"]}')
+        expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+        expect(page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
+
+        page.get_by_role('button', name='Chat actions', exact=True).click()
+        page.get_by_role('menuitem', name='Share', exact=True).click()
+        share = page.get_by_role('dialog', name='Share Chat')
+        share.get_by_role('button', name='Copy Link', exact=True).click()
+        link = share.locator('a[href^="/s/"]')
+        expect(link).to_be_visible()
+        with page.expect_popup() as popup:
+            link.click()
+        shared_page = popup.value
+        expect(shared_page).to_have_url(f'{chat_server}{link.get_attribute("href")}')
+        expect(shared_page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+        expect(shared_page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
+        browser.close()
