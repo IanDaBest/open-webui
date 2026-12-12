@@ -2,6 +2,7 @@
 
 For the browser case, build the frontend and install the project's pinned Playwright
 package and its Chromium browser. Set PLAYWRIGHT_CHROMIUM_EXECUTABLE to use a local Chromium.
+Set REQUIRE_BROWSER_TESTS=1 to fail if the browser prerequisites are missing.
 """
 
 import json
@@ -33,6 +34,13 @@ SHARE_TOKEN = 'old-share-token'
 CHATS = '/api/v1/chats'
 TAG = 'astronomy'
 VARIABLES = {'topic': 'Mars'}
+BRANCHED_METADATA = {
+    'pinned': True,
+    'archived': True,
+    'variables': VARIABLES,
+    'created_at': TIMESTAMP,
+    'updated_at': UPDATED_AT,
+}
 
 
 def message(id, role, content, parent=None, children=()):
@@ -84,6 +92,13 @@ LEGACY_LIST = {
     'messages': [
         {key: ROOT[key] for key in ('role', 'content', 'timestamp')},
         {key: FIRST[key] for key in ('id', 'role', 'content', 'timestamp', 'done')},
+    ],
+}
+LEGACY_IMPORT = {
+    'title': 'Legacy list import',
+    'models': LINEAR['models'],
+    'messages': [
+        {key: value for key, value in item.items() if key not in ('parentId', 'childrenIds')} for item in (ROOT, FIRST)
     ],
 }
 
@@ -302,18 +317,15 @@ def test_fork_alternate_reply_after_upgrade(owner):
 
 
 def test_import_legacy_message_list(owner):
-    legacy_chat = {
-        'title': 'Legacy list import',
-        'models': ['fixture-model'],
-        'messages': [
-            {key: value for key, value in item.items() if key not in ('parentId', 'childrenIds')}
-            for item in (ROOT, FIRST)
-        ],
-    }
-    [imported] = read_json(owner.post(f'{CHATS}/import', json={'chats': [{'chat': legacy_chat}]}))
+    [imported] = read_json(owner.post(f'{CHATS}/import', json={'chats': [{'chat': LEGACY_IMPORT}]}))
     opened = read_json(owner.get(f'{CHATS}/{imported["id"]}'))
     assert opened['user_id'] == OWNER
-    assert_chat(opened, {**LINEAR, 'title': legacy_chat['title']})
+    assert_chat(opened, {**LINEAR, 'title': LEGACY_IMPORT['title']})
+
+
+def assert_branched_metadata(record):
+    assert {key: record[key] for key in BRANCHED_METADATA} == BRANCHED_METADATA
+    assert record['meta']['tags'] == [TAG]
 
 
 def test_export_and_reimport_upgraded_history(owner):
@@ -327,15 +339,7 @@ def test_export_and_reimport_upgraded_history(owner):
     for id, expected in [('linear', LINEAR), ('branched', BRANCHED), ('saved-clone', SAVED_CLONE)]:
         assert_chat(exported[id], expected)
         assert exported[id]['created_at'] == TIMESTAMP
-    expected_metadata = {
-        'pinned': True,
-        'archived': True,
-        'variables': VARIABLES,
-        'created_at': TIMESTAMP,
-        'updated_at': UPDATED_AT,
-    }
-    assert {key: exported['branched'][key] for key in expected_metadata} == expected_metadata
-    assert exported['branched']['meta']['tags'] == [TAG]
+    assert_branched_metadata(exported['branched'])
 
     # The Data Controls import sends chat history and selected metadata from the export.
     fields = ('chat', 'meta', 'variables', 'pinned', 'archived', 'folder_id', 'created_at', 'updated_at')
@@ -345,8 +349,7 @@ def test_export_and_reimport_upgraded_history(owner):
     assert imported['share_id'] is None
     reopened = read_json(owner.get(f'{CHATS}/{imported["id"]}'))
     assert_chat(reopened, BRANCHED)
-    assert {key: reopened[key] for key in expected_metadata} == expected_metadata
-    assert reopened['meta']['tags'] == [TAG]
+    assert_branched_metadata(reopened)
 
 
 def test_legacy_share_opens_and_refreshes_with_same_token(owner, reader, anonymous):
@@ -392,10 +395,29 @@ def test_create_shared_snapshot_from_upgraded_chat(owner, anonymous):
     assert_chat(read_json(anonymous.get(path)), updated)
 
 
-def test_upgraded_chat_in_browser(chat_server, tmp_path):
-    playwright = pytest.importorskip('playwright.sync_api')
+def upload_chat_file(page, settings, archive):
+    with page.expect_response(f'**{CHATS}/import') as import_response:
+        with page.expect_file_chooser() as chooser:
+            settings.get_by_role('button', name='Import Chats', exact=True).click()
+        chooser.value.set_files(archive)
+    assert import_response.value.ok, import_response.value.text()
+    return import_response.value.json()
+
+
+def test_upgraded_chat_in_browser(chat_server, owner, tmp_path):
+    require_browser = os.getenv('REQUIRE_BROWSER_TESTS') == '1'
+    if require_browser:
+        from playwright import sync_api as playwright
+    else:
+        playwright = pytest.importorskip('playwright.sync_api')
     if not (BACKEND.parent / 'build' / 'index.html').is_file():
-        pytest.skip('Run npm run build to exercise the browser entry points')
+        message = 'Run npm run build to exercise the browser entry points'
+        if require_browser:
+            pytest.fail(message)
+        pytest.skip(message)
+
+    # Keep this case independent of the API export test.
+    read_json(owner.post(f'{CHATS}/branched', json={'chat': {}, 'variables': VARIABLES}))
 
     with playwright.sync_playwright() as runner:
         browser = runner.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
@@ -428,19 +450,25 @@ def test_upgraded_chat_in_browser(chat_server, tmp_path):
         archive = tmp_path / download.value.suggested_filename
         download.value.save_as(archive)
         exported = {row['id']: row for row in json.loads(archive.read_text())}
-        assert_chat(exported[forked['id']], FORK)
+        assert_branched_metadata(exported['branched'])
 
-        with page.expect_response(f'{chat_server}{CHATS}/import') as import_response:
-            with page.expect_file_chooser() as chooser:
-                settings.get_by_role('button', name='Import Chats', exact=True).click()
-            chooser.value.set_files(archive)
-        assert import_response.value.ok
-        imported = import_response.value.json()
-        assert len(imported) == len(exported)
-        imported_fork = imported[list(exported).index(forked['id'])]
-        assert imported_fork['id'] not in exported
-        assert_chat(imported_fork, FORK)
-        page.goto(f'{chat_server}/c/{imported_fork["id"]}')
+        imported = dict(zip(exported, upload_chat_file(page, settings, archive), strict=True))
+        for source_id, expected in (('branched', BRANCHED), ('saved-clone', SAVED_CLONE), (forked['id'], FORK)):
+            assert_chat(exported[source_id], expected)
+            imported_id = imported[source_id]['id']
+            assert imported_id not in exported
+            reopened = read_json(owner.get(f'{CHATS}/{imported_id}'))
+            assert_chat(reopened, expected)
+            if source_id == 'branched':
+                assert_branched_metadata(reopened)
+
+        legacy_archive = tmp_path / 'legacy-chats.json'
+        legacy_archive.write_text(json.dumps([LEGACY_IMPORT]))
+        [legacy_imported] = upload_chat_file(page, settings, legacy_archive)
+        reopened = read_json(owner.get(f'{CHATS}/{legacy_imported["id"]}'))
+        assert_chat(reopened, {**LINEAR, 'title': LEGACY_IMPORT['title']})
+
+        page.goto(f'{chat_server}/c/{imported[forked["id"]]["id"]}')
         expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
         expect(page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
 
