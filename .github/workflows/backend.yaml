@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Backend CI — Python formatting checks via Ruff and lock file check
+# Backend CI — Python formatting, chat compatibility tests, and lock file checks
 # Runs on pushes and PRs to main/dev when backend files change
 # ─────────────────────────────────────────────────────────────────────────────
 name: Python CI
@@ -44,6 +44,44 @@ jobs:
 
       - name: Detect logic errors
         run: ruff check --select=F --ignore=F401,F403,F405,F541,F811,F841 --output-format=github .
+
+  chat-compatibility:
+    name: SQLite chat compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5.1.0
+
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: pip install uv==0.12.10
+
+      - name: Install test dependencies
+        run: uv sync --locked --no-install-project
+
+      - name: Install Chromium
+        run: |
+          uv pip install playwright==1.60.0
+          .venv/bin/python -m playwright install --with-deps --only-shell chromium
+
+      - name: Install frontend dependencies
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm exec --yes --package=node@22 -- npm ci --force
+
+      - name: Build frontend
+        env:
+          USE_SLIM: 'true'
+        run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
+
+      - name: Run chat compatibility tests
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+        run: .venv/bin/python -m pytest -q -rs backend/tests/test_chat_compatibility.py
 
   # ── Dockerfile lock files match the requirements files ───────────────────
   lock-check:
