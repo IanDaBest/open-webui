@@ -319,12 +319,12 @@ def _json_codec_kwargs(kwargs: dict) -> dict:
 
 def _create_engine(*args, **kwargs):
     """``create_engine`` with the app JSON codec wired in."""
-    return create_engine(*args, **_json_codec_kwargs(kwargs))
+    return create_engine(*args, hide_parameters=True, **_json_codec_kwargs(kwargs))
 
 
 def _create_async_engine(*args, **kwargs):
     """``create_async_engine`` with the app JSON codec wired in."""
-    return create_async_engine(*args, **_json_codec_kwargs(kwargs))
+    return create_async_engine(*args, hide_parameters=True, **_json_codec_kwargs(kwargs))
 
 
 # Sync engine (used only for: startup migrations, config loading,

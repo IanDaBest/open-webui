@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import sys
 import traceback
 from typing import TYPE_CHECKING
@@ -24,6 +25,16 @@ from open_webui.utils.json_codec import JSONCodec
 
 if TYPE_CHECKING:
     from loguru import Message, Record
+
+
+def log_request_path(path: str) -> str:
+    """Keep OAuth callback parameters and capability links out of HTTP logs."""
+    path = path.partition('?')[0]
+    return re.sub(
+        r'(/api/v1/(?:channels/webhooks/[^/]+|automations/hooks/[^/]+|chats/share)|/s)/[^/]+',
+        r'\1/********',
+        path,
+    )
 
 
 def stdout_format(record: 'Record') -> str:

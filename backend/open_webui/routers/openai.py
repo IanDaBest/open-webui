@@ -1660,11 +1660,7 @@ async def generate_chat_completion(
             if r.status >= 400:
                 retry_headers = {k: v for k, v in r.headers.items() if k.lower() in ('retry-after', 'retry-after-ms')}
                 error_body = await r.text()
-                log.error(
-                    'Provider returned HTTP %d with SSE content-type: %s',
-                    r.status,
-                    error_body[:1000],
-                )
+                log.error('Provider returned HTTP %d with SSE content-type', r.status)
                 try:
                     error_json = JSONCodec.loads(error_body)
                     await publish_model_provider_request_failed(

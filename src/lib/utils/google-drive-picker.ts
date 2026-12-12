@@ -144,13 +144,7 @@ const downloadGoogleDriveFile = async (doc: any, token: unknown): Promise<File> 
 	});
 
 	if (!response.ok) {
-		const errorText = await response.text();
-		console.error('Download failed:', {
-			status: response.status,
-			statusText: response.statusText,
-			error: errorText
-		});
-		throw new Error(`Failed to download file (${response.status}): ${errorText}`);
+		throw new Error(`Failed to download file (${response.status})`);
 	}
 
 	const blob = await response.blob();
@@ -213,7 +207,6 @@ export const createPicker = (
 			}
 			pickerBuilder.build().setVisible(true);
 		} catch (error) {
-			console.error('Google Drive Picker error:', error);
 			reject(error);
 		}
 	});

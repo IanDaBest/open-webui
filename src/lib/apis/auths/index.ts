@@ -129,8 +129,6 @@ export const ldapUserSignIn = async (user: string, password: string) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
-
 			error = err.detail;
 			return null;
 		});
@@ -242,7 +240,6 @@ export const updateLdapServer = async (token: string = '', body: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -297,7 +294,6 @@ export const updateOAuthConfig = async (token: string, body: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -328,8 +324,6 @@ export const userSignIn = async (email: string, password: string) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
-
 			error = err.detail;
 			return null;
 		});
@@ -367,7 +361,6 @@ export const userSignUp = async (
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -474,7 +467,6 @@ export const addUser = async (
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -551,7 +543,6 @@ export const updateUserPassword = async (token: string, password: string, newPas
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});

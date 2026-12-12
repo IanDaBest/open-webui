@@ -175,7 +175,7 @@ async def get_system_oauth_token(request, user):
                     best.id,
                 )
     except Exception as e:
-        log.error(f'Error getting OAuth token: {e}')
+        log.error(f'Error getting OAuth token: {type(e).__name__}')
     return oauth_token
 
 
@@ -325,7 +325,7 @@ def encrypt_data(data) -> str:
         encrypted = FERNET.encrypt(data_json.encode()).decode()
         return encrypted
     except Exception as e:
-        log.error(f'Error encrypting data: {e}')
+        log.error('Error encrypting data: %s', type(e).__name__)
         raise
 
 
@@ -336,34 +336,14 @@ def decrypt_data(data: str):
 
 
 def _build_oauth_callback_error_message(e: Exception) -> str:
-    """
-    Produce a user-facing callback error string with actionable context.
-    Keeps the message short and strips newlines for safe redirect usage.
-    """
-    if isinstance(e, OAuth2Error):
-        parts = [p for p in [e.error, e.description] if p]
-        detail = ' - '.join(parts)
-    elif isinstance(e, HTTPException):
-        detail = e.detail if isinstance(e.detail, str) else str(e.detail)
-    elif isinstance(e, aiohttp.ClientResponseError):
-        detail = f'Upstream provider returned {e.status}: {e.message}'
-    elif isinstance(e, aiohttp.ClientError):
-        detail = str(e)
-    elif isinstance(e, KeyError):
-        missing = str(e).strip("'")
-        if missing.lower() == 'state':
-            detail = 'Missing state parameter in callback (session may have expired)'
-        else:
-            detail = f"Missing expected key '{missing}' in OAuth response"
-    else:
-        detail = str(e)
-
-    detail = detail.replace('\n', ' ').strip()
-    if not detail:
-        detail = e.__class__.__name__
-
-    message = f'OAuth callback failed: {detail}'
-    return message[:197] + '...' if len(message) > 200 else message
+    """Only put locally defined diagnostics in callback redirects."""
+    if isinstance(e, KeyError) and e.args == ('state',):
+        return 'OAuth callback failed: Missing state parameter (session may have expired)'
+    if isinstance(e, aiohttp.ClientResponseError):
+        return f'OAuth callback failed: Upstream provider returned HTTP {e.status}'
+    if isinstance(e, OAuth2Error) and e.error == 'access_denied':
+        return 'OAuth callback failed: Access denied'
+    return 'OAuth callback failed. Reconnect the tool server and try again.'
 
 
 def is_in_blocked_groups(group_name: str, groups: list) -> bool:
@@ -476,7 +456,7 @@ async def get_protected_resource_metadata(server_url: str) -> ProtectedResourceM
                 )
                 if match:
                     resource_metadata_urls = [match.group(1) or match.group(2)]
-                    log.debug('Found resource_metadata URL: %s', resource_metadata_urls[0])
+                    log.debug('Found resource_metadata URL')
                 else:
                     # Fall back to well-known resource metadata URIs (RFC 9728 §4.2)
                     parsed, base_url = get_parsed_and_base_url(server_url)
@@ -488,7 +468,7 @@ async def get_protected_resource_metadata(server_url: str) -> ProtectedResourceM
                     resource_metadata_urls.append(
                         urllib.parse.urljoin(base_url, '/.well-known/oauth-protected-resource')
                     )
-                    log.debug('No resource_metadata in header, trying well-known URIs: %s', resource_metadata_urls)
+                    log.debug('No resource_metadata in header, trying well-known URIs')
 
                 # Fetch Protected Resource metadata from candidate URLs
                 for resource_metadata_url in resource_metadata_urls:
@@ -501,7 +481,7 @@ async def get_protected_resource_metadata(server_url: str) -> ProtectedResourceM
 
                                 resource = resource_metadata.get('resource') or None
                                 if resource:
-                                    log.debug('Discovered resource indicator: %s', resource)
+                                    log.debug('Discovered resource indicator')
 
                                 servers = resource_metadata.get('authorization_servers', [])
                                 scopes = resource_metadata.get('scopes_supported', [])
@@ -510,13 +490,13 @@ async def get_protected_resource_metadata(server_url: str) -> ProtectedResourceM
 
                                 if servers:
                                     authorization_servers = servers
-                                    log.debug('Discovered authorization servers: %s', servers)
+                                    log.debug('Discovered %d authorization servers', len(servers))
                                     break
                     except Exception as e:
-                        log.debug('Failed to fetch resource metadata from %s: %s', resource_metadata_url, e)
+                        log.debug('Failed to fetch resource metadata: %s', type(e).__name__)
                         continue
     except Exception as e:
-        log.debug('MCP Protected Resource discovery failed: %s', e)
+        log.debug('MCP Protected Resource discovery failed: %s', type(e).__name__)
 
     return ProtectedResourceMetadata(
         resource=resource, authorization_servers=authorization_servers, scopes_supported=scopes
@@ -565,7 +545,7 @@ async def _get_oauth_server_metadata(
                 try:
                     return OAuthMetadata.model_validate(await response.json()), url
                 except Exception as e:
-                    log.error(f'Error parsing OAuth metadata from {url}: {e}')
+                    log.error('Error parsing OAuth metadata: %s', type(e).__name__)
 
     if resource_metadata.authorization_servers:
         raise ValueError(f'Could not discover the OAuth authorization server metadata for {server_url}')
@@ -667,31 +647,16 @@ async def get_oauth_client_info_with_dynamic_client_registration(
                             'resource': resource,
                         }
                     )
-                    log.info(
-                        'Dynamic client registration successful at %s, client_id: %s',
-                        registration_url,
-                        oauth_client_info.client_id,
-                    )
+                    log.info('Dynamic client registration successful for %s', client_id)
                     return oauth_client_info
-                except Exception as e:
-                    error_text = None
-                    try:
-                        error_text = await oauth_client_registration_response.text()
-                        log.error(
-                            f'Dynamic client registration failed at {registration_url}: {oauth_client_registration_response.status} - {error_text}'
-                        )
-                    except Exception as e:
-                        pass
-
-                    log.error(f'Error parsing client registration response: {e}')
-                    raise Exception(
-                        f'Dynamic client registration failed: {error_text}'
-                        if error_text
-                        else 'Error parsing client registration response'
-                    )
+                except Exception:
+                    # Response bodies and validation errors can contain a newly issued secret.
+                    raise ValueError(
+                        f'Invalid client registration response (HTTP {oauth_client_registration_response.status})'
+                    ) from None
         raise Exception('Dynamic client registration failed')
     except Exception as e:
-        log.error(f'Exception during dynamic client registration: {e}')
+        log.error(f'Exception during dynamic client registration: {type(e).__name__}')
         raise e
 
 
@@ -753,12 +718,10 @@ async def get_oauth_client_info_with_static_credentials(
             resource=resource,
         )
 
-        log.info(
-            'Static OAuth client info built for %s using metadata from %s', oauth_client_id, oauth_server_metadata_url
-        )
+        log.info('Static OAuth client info built for %s', oauth_client_id)
         return oauth_client_info
     except Exception as e:
-        log.error(f'Exception building static OAuth client info: {e}')
+        log.error(f'Exception building static OAuth client info: {type(e).__name__}')
         raise e
 
 
@@ -860,13 +823,13 @@ async def recover_oauth_client_metadata(connection: dict, oauth_client_info: dic
     try:
         resource_metadata = await get_protected_resource_metadata(server_url)
     except Exception as e:
-        log.debug('Unable to recover OAuth metadata for %s: %s', server_url, e)
+        log.debug('Unable to recover OAuth metadata: %s', type(e).__name__)
         return oauth_client_info
 
     recovered = {**oauth_client_info}
     if not recovered.get('scope') and resource_metadata.scopes_supported:
         recovered['scope'] = ' '.join(resource_metadata.scopes_supported)
-        log.info('Recovered OAuth scopes for %s from protected resource metadata', server_url)
+        log.info('Recovered OAuth scopes from protected resource metadata')
 
     if not recovered.get('resource') and resource_metadata.resource:
         recovered['resource'] = resource_metadata.resource
@@ -924,7 +887,7 @@ class OAuthSessionRefresher:
                 # Transient provider failure: the grant is still valid, keep the session
                 raise
             except Exception as e:
-                log.error(f'Error refreshing token for session {session.id}: {e}')
+                log.error(f'Error refreshing token for session {session.id}: {type(e).__name__}')
                 return None
 
 
@@ -1035,7 +998,7 @@ class OAuthClientManager(OAuthSessionRefresher):
                 log.error(
                     'Failed to lazily add OAuth client %s from config: %s',
                     expected_client_id,
-                    f'{type(e).__name__}: {e}' if str(e) else type(e).__name__,
+                    type(e).__name__,
                 )
                 continue
 
@@ -1074,7 +1037,7 @@ class OAuthClientManager(OAuthSessionRefresher):
             if not authorization_url:
                 return True
         except Exception as e:
-            log.debug('Skipping OAuth preflight for client %s: %s', client_info.client_id, e)
+            log.debug('Skipping OAuth preflight for client %s: %s', client_info.client_id, type(e).__name__)
             return True
 
         try:
@@ -1120,13 +1083,13 @@ class OAuthClientManager(OAuthSessionRefresher):
                             'redirect uri',
                         )
                     ):
-                        log.warning(
-                            f'OAuth client preflight detected invalid registration for {client_info.client_id}: {error} {error_description}'
-                        )
+                        log.warning(f'OAuth client preflight detected invalid registration for {client_info.client_id}')
 
                         return False
         except Exception as e:
-            log.debug('Skipping OAuth preflight network check for client %s: %s', client_info.client_id, e)
+            log.debug(
+                'Skipping OAuth preflight network check for client %s: %s', client_info.client_id, type(e).__name__
+            )
 
         return True
 
@@ -1194,7 +1157,7 @@ class OAuthClientManager(OAuthSessionRefresher):
             return session.token
 
         except Exception as e:
-            log.error(f'Error getting OAuth token for user {user_id}: {e}')
+            log.error(f'Error getting OAuth token for user {user_id}: {type(e).__name__}')
             return None
 
     async def _perform_token_refresh(self, session) -> dict:
@@ -1276,8 +1239,7 @@ class OAuthClientManager(OAuthSessionRefresher):
                         log.debug('Token refresh successful for client_id %s', client_id)
                         return new_token_data
                     else:
-                        error_text = await r.text()
-                        log.error(f'Token refresh failed for client_id {client_id}: {r.status} - {error_text}')
+                        log.error(f'Token refresh failed for client_id {client_id}: HTTP {r.status}')
                         if r.status == 429 or r.status >= 500:
                             r.raise_for_status()
                         return None
@@ -1285,7 +1247,7 @@ class OAuthClientManager(OAuthSessionRefresher):
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise
         except Exception as e:
-            log.error(f'Exception during token refresh for client_id {client_id}: {e}')
+            log.error(f'Exception during token refresh for client_id {client_id}: {type(e).__name__}')
             return None
 
     async def handle_authorize(self, request, client_id: str, user_id: str) -> RedirectResponse:
@@ -1322,7 +1284,7 @@ class OAuthClientManager(OAuthSessionRefresher):
             # authorization endpoint could not be resolved from server metadata.
             # Surface a clear 400 instead of an uncaught 500 for clients that were
             # registered before discovery was validated. (#26647)
-            log.error(f'OAuth authorize failed for client {client_id}: {e}')
+            log.error(f'OAuth authorize failed for client {client_id}: {type(e).__name__}')
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -1375,9 +1337,7 @@ class OAuthClientManager(OAuthSessionRefresher):
             # Validate that we received a proper token response
             # If token exchange failed (e.g., 401), we may get an error response instead
             if token and not token.get('access_token'):
-                error_desc = token.get('error_description', token.get('error', 'Unknown error'))
-                error_message = f'Token exchange failed: {error_desc}'
-                log.error('Invalid token response for client_id %s: %s', client_id, error_desc)
+                error_message = 'Token exchange failed. Reconnect the tool server and try again.'
                 token = None
 
             if token:
@@ -1404,7 +1364,7 @@ class OAuthClientManager(OAuthSessionRefresher):
                     log.info('Stored OAuth session server-side for user %s, client_id %s', user_id, client_id)
                 except Exception as e:
                     error_message = 'Failed to store OAuth session server-side'
-                    log.error(f'Failed to store OAuth session server-side: {e}')
+                    log.error(f'Failed to store OAuth session server-side: {type(e).__name__}')
             else:
                 if not error_message:
                     error_message = 'Failed to obtain OAuth token'
@@ -1415,8 +1375,7 @@ class OAuthClientManager(OAuthSessionRefresher):
                 'OAuth callback error for user_id=%s client_id=%s: %s',
                 user_id,
                 client_id,
-                error_message,
-                exc_info=True,
+                type(e).__name__,
             )
         finally:
             if state and client is not None:
@@ -1426,7 +1385,6 @@ class OAuthClientManager(OAuthSessionRefresher):
         redirect_url = (str(webui_url or request.base_url)).rstrip('/')
 
         if error_message:
-            log.debug(error_message)
             redirect_url = f'{redirect_url}/?error={urllib.parse.quote_plus(error_message)}'
             return RedirectResponse(url=redirect_url, headers=response.headers)
 
@@ -1454,7 +1412,7 @@ class OAuthManager(OAuthSessionRefresher):
             try:
                 client = provider_config['register'](self.oauth)
             except (ValueError, TypeError) as e:
-                log.error('Error registering OAuth provider %s: %s', name, e)
+                log.error('Error registering OAuth provider %s: %s', name, type(e).__name__)
                 OAUTH_PROVIDERS.pop(name)
                 continue
             self._clients[name] = client
@@ -1532,7 +1490,7 @@ class OAuthManager(OAuthSessionRefresher):
             return session.token
 
         except Exception as e:
-            log.error(f'Error getting OAuth token for user {user_id}: {e}')
+            log.error(f'Error getting OAuth token for user {user_id}: {type(e).__name__}')
             return None
 
     async def _perform_token_refresh(self, session) -> dict:
@@ -1620,8 +1578,7 @@ class OAuthManager(OAuthSessionRefresher):
                         log.debug('Token refresh successful for provider %s', provider)
                         return new_token_data
                     else:
-                        error_text = await r.text()
-                        log.error(f'Token refresh failed for provider {provider}: {r.status} - {error_text}')
+                        log.error(f'Token refresh failed for provider {provider}: HTTP {r.status}')
                         if r.status == 429 or r.status >= 500:
                             r.raise_for_status()
                         return None
@@ -1629,7 +1586,7 @@ class OAuthManager(OAuthSessionRefresher):
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise
         except Exception as e:
-            log.error(f'Exception during token refresh for provider {provider}: {e}')
+            log.error(f'Exception during token refresh for provider {provider}: {type(e).__name__}')
             return None
 
     async def get_user_role(self, user, user_data, *, token_claims: dict | None = None):
@@ -1817,7 +1774,7 @@ class OAuthManager(OAuthSessionRefresher):
                         else:
                             log.error(f"Failed to create group '{group_name}' via OAuth.")
                     except Exception as e:
-                        log.error(f"Error creating group '{group_name}' via OAuth: {e}")
+                        log.error(f"Error creating group '{group_name}' via OAuth: {type(e).__name__}")
 
             # Refresh the list of all available groups if any were created
             if groups_created:
@@ -1936,16 +1893,13 @@ class OAuthManager(OAuthSessionRefresher):
                         try:
                             return validate_image_url(f'data:{upstream_mime};base64,{base64_encoded_picture}')
                         except ValueError:
-                            log.warning(
-                                f'Rejected OAuth profile picture from {picture_url}: '
-                                f'MIME {upstream_mime!r} is not allowed'
-                            )
+                            log.warning(f'Rejected OAuth profile picture: MIME {upstream_mime!r} is not allowed')
                             return '/user.png'
                     else:
-                        log.warning(f'Failed to fetch profile picture from {picture_url}')
+                        log.warning('Failed to fetch OAuth profile picture')
                         return '/user.png'
         except Exception as e:
-            log.error(f"Error processing profile picture '{picture_url}': {e}")
+            log.error('Error processing OAuth profile picture: %s', type(e).__name__)
             return '/user.png'
 
     async def handle_login(self, request, provider):
@@ -2002,21 +1956,17 @@ class OAuthManager(OAuthSessionRefresher):
                 try:
                     token = await client.authorize_access_token(request, **auth_params)
                 except Exception as retry_exc:
-                    detailed_error = _build_oauth_callback_error_message(retry_exc)
                     log.warning(
                         'OAuth callback error during authorize_access_token retry for provider %s: %s',
                         provider,
-                        detailed_error,
-                        exc_info=True,
+                        type(retry_exc).__name__,
                     )
                     raise HTTPException(400, detail=ERROR_MESSAGES.OAUTH_LOGIN_FAILED)
             except Exception as e:
-                detailed_error = _build_oauth_callback_error_message(e)
                 log.warning(
                     'OAuth callback error during authorize_access_token for provider %s: %s',
                     provider,
-                    detailed_error,
-                    exc_info=True,
+                    type(e).__name__,
                 )
                 raise HTTPException(400, detail=ERROR_MESSAGES.OAUTH_LOGIN_FAILED)
 
@@ -2050,7 +2000,7 @@ class OAuthManager(OAuthSessionRefresher):
                 # Fallback to the default sub claim if not configured
                 sub = user_data.get(OAUTH_PROVIDERS[provider].get('sub_claim', 'sub'))
             if not sub:
-                log.warning(f'OAuth callback failed, sub is missing: {user_data}')
+                log.warning('OAuth callback failed, sub is missing')
                 raise HTTPException(400, detail=ERROR_MESSAGES.OAUTH_LOGIN_FAILED)
             sub = str(sub)
 
@@ -2096,7 +2046,7 @@ class OAuthManager(OAuthSessionRefresher):
                 elif ENABLE_OAUTH_EMAIL_FALLBACK:
                     email = f'{provider}@{sub}.local'
                 else:
-                    log.warning(f'OAuth callback failed, email is missing: {user_data}')
+                    log.warning('OAuth callback failed, email is missing')
                     raise HTTPException(400, detail=ERROR_MESSAGES.OAUTH_LOGIN_FAILED)
 
             email = email.lower()
@@ -2105,7 +2055,7 @@ class OAuthManager(OAuthSessionRefresher):
                 '*' not in auth_config.OAUTH_ALLOWED_DOMAINS
                 and email.split('@')[-1] not in auth_config.OAUTH_ALLOWED_DOMAINS
             ):
-                log.warning(f'OAuth callback failed, e-mail domain is not in the list of allowed domains: {user_data}')
+                log.warning('OAuth callback failed, e-mail domain is not in the list of allowed domains')
                 raise HTTPException(400, detail=ERROR_MESSAGES.OAUTH_LOGIN_FAILED)
 
             # Check if the user exists
@@ -2262,7 +2212,7 @@ class OAuthManager(OAuthSessionRefresher):
                 )
 
         except Exception as e:
-            log.error(f'Error during OAuth process: {e}')
+            log.error(f'Error during OAuth process: {type(e).__name__}')
             error_message = (
                 e.detail
                 if isinstance(e, HTTPException) and e.detail
@@ -2315,7 +2265,7 @@ class OAuthManager(OAuthSessionRefresher):
             )
 
         except Exception as e:
-            log.error(f'Failed to store OAuth session server-side: {e}')
+            log.error(f'Failed to store OAuth session server-side: {type(e).__name__}')
 
         from open_webui.routers.mfa import CHALLENGE_COOKIE
         from open_webui.utils.auth import create_signin_response

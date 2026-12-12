@@ -73,7 +73,6 @@ export const updateOpenAIConfig = async (token: string = '', config: OpenAIConfi
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = getErrorMessage(err);
 			return null;
 		});
