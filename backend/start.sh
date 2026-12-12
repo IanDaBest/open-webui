@@ -30,6 +30,7 @@ KEY_FILE="${WEBUI_SECRET_KEY_FILE:-.webui_secret_key}"
 WEBUI_SECRET_KEY_LENGTH="${WEBUI_SECRET_KEY_LENGTH:-24}"
 PORT="${PORT:-8080}"
 HOST="${HOST:-0.0.0.0}"
+PYTHON_CMD=$(command -v python3 || command -v python)
 
 if [[ -z "${WEBUI_SECRET_KEY:-}" && -z "${WEBUI_JWT_SECRET_KEY:-}" ]]; then
   echo "No WEBUI_SECRET_KEY environment variable set, loading from file."
@@ -40,7 +41,7 @@ if [[ -z "${WEBUI_SECRET_KEY:-}" && -z "${WEBUI_JWT_SECRET_KEY:-}" ]]; then
       echo "WEBUI_SECRET_KEY_LENGTH must be a positive integer." >&2
       exit 1
     fi
-    head -c "$WEBUI_SECRET_KEY_LENGTH" /dev/random | base64 > "$KEY_FILE"
+    (umask 077 && head -c "$WEBUI_SECRET_KEY_LENGTH" /dev/random | base64 > "$KEY_FILE")
   fi
 
   echo "Loading WEBUI_SECRET_KEY from ${KEY_FILE}"
@@ -78,10 +79,13 @@ if [[ -n "${SPACE_ID:-}" ]]; then
     done
 
     echo "Registering admin user..."
-    curl -sS -X POST "http://localhost:${PORT}/api/v1/auths/signup" \
+    "$PYTHON_CMD" -c '
+import json, os
+print(json.dumps({"email": os.environ["ADMIN_USER_EMAIL"], "password": os.environ["ADMIN_USER_PASSWORD"], "name": "Admin"}))
+' | curl -sS -o /dev/null -X POST "http://localhost:${PORT}/api/v1/auths/signup" \
       -H "Accept: application/json" \
       -H "Content-Type: application/json" \
-      -d "{\"email\": \"${ADMIN_USER_EMAIL}\", \"password\": \"${ADMIN_USER_PASSWORD}\", \"name\": \"Admin\"}"
+      --data-binary @-
 
     echo "Restarting server..."
     kill "$webui_pid"
@@ -93,7 +97,6 @@ fi
 
 # Launch uvicorn
 
-PYTHON_CMD=$(command -v python3 || command -v python)
 UVICORN_WORKERS="${UVICORN_WORKERS:-1}"
 
 if [[ "$#" -gt 0 ]]; then
@@ -102,8 +105,8 @@ else
   ARGS=(--workers "$UVICORN_WORKERS" --ws-per-message-deflate "${UVICORN_WS_PER_MESSAGE_DEFLATE:-true}")
 fi
 
-exec env WEBUI_SECRET_KEY="${WEBUI_SECRET_KEY:-}" \
-  "$PYTHON_CMD" -m uvicorn open_webui.main:app \
+export WEBUI_SECRET_KEY="${WEBUI_SECRET_KEY:-}"
+exec "$PYTHON_CMD" -m uvicorn open_webui.main:app \
     --host "$HOST" \
     --port "$PORT" \
     --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}" \

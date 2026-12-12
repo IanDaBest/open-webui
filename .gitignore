@@ -8,6 +8,12 @@ node_modules
 .env
 .env.*
 !.env.example
+.webui_secret_key
+.secrets/
+credentials.json
+client_secret*.json
+token.json
+config-[0-9]*.json
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 # Byte-compiled / optimized / DLL files

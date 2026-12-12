@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Backend CI — Python formatting, chat compatibility tests, and lock file checks
+# Backend CI — Python formatting, backend tests, and lock file checks
 # Runs on pushes and PRs to main/dev when backend files change
 # ─────────────────────────────────────────────────────────────────────────────
 name: Python CI
@@ -77,6 +77,9 @@ jobs:
         env:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
+
+      - name: Check credential lifecycle and logs
+        run: .venv/bin/python -m pytest -q backend/tests/test_credentials.py
 
       - name: Run chat compatibility tests
         env:

@@ -674,7 +674,7 @@ async def initialize_runtime_config(app: FastAPI):
                     log.error(
                         'Error adding OAuth client for MCP tool server %s: %s',
                         server_id,
-                        f'{type(e).__name__}: {e}' if str(e) else type(e).__name__,
+                        type(e).__name__,
                     )
 
     app.state.EMBEDDING_FUNCTION = None
@@ -2968,7 +2968,7 @@ async def register_client(request, client_id: str) -> bool:
         log.error(
             'OAuth client re-registration failed for %s: %s',
             client_id,
-            f'{type(e).__name__}: {e}' if str(e) else type(e).__name__,
+            type(e).__name__,
         )
         return False
 
@@ -2983,7 +2983,7 @@ async def register_client(request, client_id: str) -> bool:
         }
         await Config.upsert({'tool_server.connections': connections})
     except Exception as e:
-        log.error(f'Failed to persist updated OAuth client info for tool server {client_id}: {e}')
+        log.error(f'Failed to persist updated OAuth client info for tool server {client_id}: {type(e).__name__}')
         return False
 
     oauth_client_manager.remove_client(client_id)

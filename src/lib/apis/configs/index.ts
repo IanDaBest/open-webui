@@ -36,7 +36,6 @@ export const importConfig = async (token: string, config: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -120,7 +119,6 @@ export const setConnectionsConfig = async (token: string, config: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -177,7 +175,6 @@ export const setToolServerConnections = async (token: string, connections: objec
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -234,7 +231,6 @@ export const setMachineConnections = async (token: string, connections: object) 
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -268,7 +264,6 @@ export const verifyMachineConnection = async (token: string, connection: object)
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -298,7 +293,6 @@ export const verifyToolServerConnection = async (token: string, connection: obje
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -342,7 +336,6 @@ export const registerOAuthClient = async (
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});
@@ -415,7 +408,6 @@ export const setCodeExecutionConfig = async (token: string, config: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			error = err.detail;
 			return null;
 		});

@@ -160,7 +160,6 @@
 			);
 			toast.success($i18n.t('Registration successful'));
 
-			console.debug('Registration successful', res);
 			oauthClientInfo = res?.oauth_client_info ?? null;
 		}
 	};
@@ -226,7 +225,6 @@
 
 		if (res) {
 			toast.success(verifySuccessMessage());
-			console.debug('Connection successful', res);
 		}
 	};
 
@@ -237,7 +235,6 @@
 		const reader = new FileReader();
 		reader.onload = async (event) => {
 			const json = event.target.result;
-			console.log('importHandler', json);
 
 			try {
 				let data = JSON.parse(json);

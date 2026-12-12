@@ -226,10 +226,10 @@ async def register_oauth_client(
             'oauth_client_info': encrypt_data(oauth_client_info.model_dump(mode='json')),
         }
     except Exception as e:
-        log.debug('Failed to register OAuth client: %s', e)
+        log.debug('Failed to register OAuth client: %s', type(e).__name__)
         raise HTTPException(
             status_code=400,
-            detail=f'Failed to register OAuth client: {e}',
+            detail='Failed to register OAuth client. Check the server metadata and client settings.',
         )
 
 
@@ -305,7 +305,7 @@ async def set_tool_servers_config(
                     log.debug(
                         'Failed to add OAuth client for MCP tool server %s: %s',
                         server_id,
-                        f'{type(e).__name__}: {e}' if str(e) else type(e).__name__,
+                        type(e).__name__,
                     )
                     continue
 
@@ -445,7 +445,7 @@ async def verify_machine_connection(request: Request, form_data: MachineConnecti
                 pass
 
     except Exception as e:
-        log.debug('Failed to connect to the terminal server: %s', e)
+        log.debug('Failed to connect to the terminal server: %s', type(e).__name__)
 
     raise HTTPException(status_code=400, detail='Failed to connect to the machine')
 
@@ -468,7 +468,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
                 )
                 discovery_urls = await get_discovery_urls(oauth_server_url)
                 for discovery_url in discovery_urls:
-                    log.debug('Trying to fetch OAuth 2.1 discovery document from %s', discovery_url)
+                    log.debug('Fetching OAuth 2.1 discovery document')
                     async with aiohttp.ClientSession(
                         trust_env=True,
                         timeout=aiohttp.ClientTimeout(total=AIOHTTP_CLIENT_TIMEOUT),
@@ -487,7 +487,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
                                         'oauth_server_metadata': oauth_server_metadata.model_dump(mode='json'),
                                     }
                                 except Exception as e:
-                                    log.info('Failed to parse OAuth 2.1 discovery document: %s', e)
+                                    log.info('Failed to parse OAuth 2.1 discovery document: %s', type(e).__name__)
                                     raise HTTPException(
                                         status_code=400,
                                         detail=f'Failed to parse OAuth 2.1 discovery document from {discovery_url}',
@@ -536,7 +536,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
                         'specs': specs,
                     }
                 except Exception as e:
-                    log.debug('Failed to create MCP client: %s', e)
+                    log.debug('Failed to create MCP client: %s', type(e).__name__)
                     raise HTTPException(
                         status_code=400,
                         detail=f'Failed to create MCP client',
@@ -579,7 +579,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
     except HTTPException as e:
         raise e
     except Exception as e:
-        log.debug('Failed to connect to the tool server: %s', e)
+        log.debug('Failed to connect to the tool server: %s', type(e).__name__)
         raise HTTPException(
             status_code=400,
             detail=f'Failed to connect to the tool server',

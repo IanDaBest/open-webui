@@ -87,7 +87,6 @@ export const updateOllamaConfig = async (token: string = '', config: OllamaConfi
 			return res.json();
 		})
 		.catch((err) => {
-			console.error(err);
 			if ('detail' in err) {
 				error = err.detail;
 			} else {

@@ -1,5 +1,13 @@
 __pycache__
 .env
+**/.env
+**/.env.*
+**/.webui_secret_key
+**/.secrets
+**/credentials.json
+**/client_secret*.json
+**/token.json
+**/config-[0-9]*.json
 _old
 uploads
 .ipynb_checkpoints
@@ -7,8 +15,3 @@ uploads
 _test
 !/data
 /data/*
-!/data/litellm
-/data/litellm/*
-!data/litellm/config.yaml
-
-!data/config.json

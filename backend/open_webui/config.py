@@ -38,6 +38,7 @@ from open_webui.env import (
 )
 from open_webui.models.config import Config
 from open_webui.utils.json_codec import JSONCodec
+from open_webui.utils.logger import log_request_path
 
 
 async def seed_registered_defaults():
@@ -53,6 +54,10 @@ async def async_reset_config():
 
 class EndpointFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn passes (client, method, path with query, HTTP version, status).
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, version, status = record.args
+            record.args = (client, method, log_request_path(path), version, status)
         return record.getMessage().find('/health') == -1
 
 

@@ -676,7 +676,7 @@ async def pull_model(
     form_data['model'] = form_data.get('model', form_data.get('name'))
 
     url, api_config, key = await get_ollama_connection(url_idx)
-    log.info('url: %s', url)
+    log.info('Pulling model on Ollama connection %s', url_idx)
 
     # Admins may pull from any registry
     return await send_request(
@@ -719,7 +719,7 @@ async def push_model(
         url_idx = models[form_data.model]['urls'][0]
 
     url, api_config, key = await get_ollama_connection(url_idx)
-    log.debug('url: %s', url)
+    log.debug('Pushing model on Ollama connection %s', url_idx)
 
     return await send_request(
         f'{url}/api/push',
