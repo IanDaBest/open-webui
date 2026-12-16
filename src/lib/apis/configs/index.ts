@@ -101,6 +101,88 @@ export const getConnectionsConfig = async (token: string) => {
 	return res;
 };
 
+export const getConnectionsCatalog = async (token: string) => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connections/catalog`, {
+		method: 'GET',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.error(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const getConnectorsCatalog = async (token: string) => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connectors/catalog`, {
+		method: 'GET',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.error(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
+export const getConnectorAuth = async (token: string, url: string) => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connectors/auth`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify({ url })
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			console.error(err);
+			error = err.detail;
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
 export const setConnectionsConfig = async (token: string, config: object) => {
 	let error = null;
 
@@ -133,7 +215,7 @@ export const setConnectionsConfig = async (token: string, config: object) => {
 export const getToolServerConnections = async (token: string) => {
 	let error = null;
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connectors`, {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
@@ -160,7 +242,7 @@ export const getToolServerConnections = async (token: string) => {
 export const setToolServerConnections = async (token: string, connections: object) => {
 	let error = null;
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connectors`, {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
@@ -278,7 +360,7 @@ export const verifyMachineConnection = async (token: string, connection: object)
 export const verifyToolServerConnection = async (token: string, connection: object) => {
 	let error = null;
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/tool_servers/verify`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/connectors/verify`, {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
@@ -311,6 +393,7 @@ type RegisterOAuthClientForm = {
 	client_secret?: string;
 	oauth_server_url?: string;
 	oauth_scope?: string;
+	auth_type?: string;
 };
 
 export const registerOAuthClient = async (
