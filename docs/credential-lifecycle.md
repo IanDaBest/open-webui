@@ -10,6 +10,15 @@ Scope for [#33](https://github.com/IanDaBest/open-webui/issues/33) covers sign-i
 | OAuth sign-in and MCP                           | [OAuth session tokens](../backend/open_webui/models/oauth_sessions.py) and [registered client blobs](../backend/open_webui/utils/oauth.py) use Fernet. Static MCP secrets, bearer keys and custom headers can also exist in readable connection settings. [Tools](../backend/open_webui/utils/tools.py) select a user and provider grant, then send its access token.                | Refresh under a lock, retain the previous refresh token if omitted, keep the grant on transport errors, 429 or 5xx, and remove it on a rejected refresh. Disconnect via the user's OAuth sessions and revoke consent at the issuer. Removing the connection alone does not establish upstream revocation. |
 | Document pickers                                | [Drive](../src/lib/utils/google-drive-picker.ts) holds a `drive.file` token in memory. [OneDrive](../src/lib/utils/onedrive-file-picker.ts) uses MSAL and supplies the token to the Microsoft picker. The browser downloads selected files for upload.                                                                                                                               | Drive requests a new token near expiry. MSAL tries silent acquisition and then interactive consent. Revoke access with Google or Microsoft and clear browser state. Verify real consent and scope needs under #26 and #31.                                                                                |
 
+## Audit decision
+
+The [decision on requirement #11](https://github.com/IanDaBest/open-webui/issues/11#issuecomment-8109174864)
+records why [PR #78](https://github.com/IanDaBest/open-webui/pull/78) limits
+audit detail. Custom header names and serialized connection settings can hide
+secrets from field filters. For a new credential route, check the metadata-only
+policy in [audit middleware](../backend/open_webui/utils/audit.py) and exercise
+success and error paths with synthetic credentials.
+
 ## Deployment checks
 
 - Use HTTPS with certificate verification for remote destinations and set `WEBUI_AUTH_COOKIE_SECURE=true` behind TLS. Keep credentials out of URLs. Only enable session or cookie forwarding to trusted endpoints.
