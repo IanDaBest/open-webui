@@ -27,6 +27,12 @@ export function modelUnavailable(models: CatalogModel[], id: string): boolean {
 	return !model || model.available === false;
 }
 
+// Register the selector's dynamic labels with i18next-parser.
+// t('Local')
+// t('Remote')
+// t('Unavailable')
+// t('Location unknown')
+// t('Local fallback')
 export function executionLabel(model: CatalogModel) {
 	if (model.available === false) return 'Unavailable';
 	if (model.ollama?.remote_host || model.ollama?.remote_model) return 'Remote';
