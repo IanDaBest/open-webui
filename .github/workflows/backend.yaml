@@ -63,6 +63,9 @@ jobs:
       - name: Install test dependencies
         run: uv sync --locked --no-install-project
 
+      - name: Check native MCP discovery and invocation
+        run: .venv/bin/python -m pytest -q backend/tests/test_mcp_chat.py
+
       - name: Install Chromium
         run: |
           uv pip install playwright==1.60.0
