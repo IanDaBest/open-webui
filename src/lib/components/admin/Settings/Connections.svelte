@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SubscriptionNotice from '$lib/components/SubscriptionNotice.svelte';
 	import { toast } from 'svelte-sonner';
 	import { createEventDispatcher, onMount, getContext } from 'svelte';
 
@@ -402,6 +403,8 @@
 						</Dropdown>
 					</div>
 				</div>
+
+				<SubscriptionNotice />
 
 				<div class="flex flex-col gap-2">
 					{#each visibleConnections as entry (`${entry.type}-${entry.idx}`)}
