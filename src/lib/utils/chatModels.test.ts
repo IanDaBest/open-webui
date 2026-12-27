@@ -26,3 +26,11 @@ it('uses connection metadata, including Ollama remote execution', () => {
 	expect(executionLabel({ ...local, ollama: { remote_model: 'hosted' } })).toBe('Remote');
 	expect(executionLabel({ id: 'router' })).toBe('Location unknown');
 });
+
+it('distinguishes a local fallback from an unavailable or remote model', () => {
+	const fallback = { ...local, local_fallback: true };
+	expect(modelUnavailable([fallback], fallback.id)).toBe(false);
+	expect(executionLabel(fallback)).toBe('Local fallback');
+	expect(executionLabel({ ...fallback, available: false })).toBe('Unavailable');
+	expect(executionLabel({ ...cloud, local_fallback: true })).toBe('Remote');
+});

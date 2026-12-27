@@ -270,6 +270,7 @@ export interface AgentModel extends BaseModel {
 type BaseModel = {
 	connection_type?: string;
 	available?: boolean;
+	local_fallback?: boolean;
 	id: string;
 	name: string;
 	info?: ModelConfig;

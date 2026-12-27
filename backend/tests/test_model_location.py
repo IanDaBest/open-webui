@@ -22,6 +22,8 @@ def endpoints():
             models = []
             if self.path.endswith('/api/tags'):
                 models = [{'name': 'shared', 'model': 'shared'}]
+                if self.path.startswith('/unspecified/'):
+                    models = [{'name': 'unspecified', 'model': 'unspecified'}]
                 if self.path.startswith('/local/'):
                     models.extend(
                         [
@@ -36,7 +38,19 @@ def endpoints():
 
         def do_POST(self):
             dispatched.append(self.path)
-            self.send_error(503)
+            if self.path != '/local/api/chat':
+                self.send_error(503)
+                return
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            response = {
+                'model': body['model'],
+                'message': {'role': 'assistant', 'content': 'Local reply'},
+                'done': True,
+            }
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps(response).encode())
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Provider) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -48,7 +62,8 @@ def endpoints():
             thread.join()
 
 
-def test_missing_base_requires_remote_selection(tmp_path, endpoints):
+@pytest.mark.parametrize('enabled', [False, True])
+def test_custom_model_fallback(tmp_path, endpoints, enabled):
     url, dispatched = endpoints
     credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
     env = server_env(tmp_path) | {
@@ -57,12 +72,12 @@ def test_missing_base_requires_remote_selection(tmp_path, endpoints):
         'ENABLE_OPENAI_API': 'true',
         'OPENAI_API_BASE_URL': f'{url}/v1',
         'ENABLE_OLLAMA_API': 'true',
-        'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote',
+        'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote;{url}/unspecified',
         'OLLAMA_API_CONFIGS': json.dumps({'0': {'connection_type': 'local'}, '1': {'connection_type': 'external'}}),
         'OPENAI_API_KEY': 'fixture',
         'OPENAI_API_CONFIGS': json.dumps({'0': {'model_ids': ['hosted'], 'connection_type': 'external'}}),
         'DEFAULT_MODELS': 'hosted',
-        'ENABLE_CUSTOM_MODEL_FALLBACK': 'true',
+        'ENABLE_CUSTOM_MODEL_FALLBACK': str(enabled),
     }
     with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False) as client:
         client.post('/api/v1/auths/signin', json=credentials).raise_for_status()
@@ -75,12 +90,31 @@ def test_missing_base_requires_remote_selection(tmp_path, endpoints):
         assert models['shared']['connection_type'] == 'external'
         assert models['proxy']['connection_type'] == 'external'
         assert models['hosted']['connection_type'] == 'external'
-        result = client.post(
-            '/api/chat/completions', json={'model': 'offline', 'messages': [{'role': 'user', 'content': 'Stay local'}]}
-        )
-        assert result.status_code == 400
-        assert result.json()['detail'] == 'Model unavailable. Select another model to continue.'
-        assert not dispatched
+        turn = {'model': 'offline', 'stream': False, 'messages': [{'role': 'user', 'content': 'Stay local'}]}
+        settings = client.get('/api/v1/configs/models').raise_for_status().json()
+
+        def select_default(model_id):
+            settings['DEFAULT_MODELS'] = model_id
+            client.post('/api/v1/configs/models', json=settings).raise_for_status()
+            data = client.get('/api/models').raise_for_status().json()['data']
+            return next(row for row in data if row['id'] == 'offline')
+
+        blocked = ['hosted,desktop', 'proxy', 'shared', 'missing', 'unspecified'] if enabled else ['desktop']
+        for model_id in blocked:
+            assert select_default(model_id)['available'] is False
+            result = client.post('/api/chat/completions', json=turn)
+            assert result.status_code == 400
+            assert result.json()['detail'] == 'Model unavailable. Select another model to continue.'
+            assert not dispatched
+
+        if not enabled:
+            return
+
+        local = select_default('desktop')
+        assert local['available'] and local['local_fallback'] and local['connection_type'] == 'local'
+        result = client.post('/api/chat/completions', json=turn)
+        assert dispatched == ['/local/api/chat'], result.text
+        assert result.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
 
 
 def test_disconnect_keeps_selection(tmp_path):

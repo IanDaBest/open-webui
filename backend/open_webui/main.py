@@ -844,6 +844,23 @@ if ENABLE_SCIM:
 # Chat Endpoints
 
 
+async def local_model_fallback(models):
+    """Only the configured first default can replace a missing custom base."""
+    if not ENABLE_CUSTOM_MODEL_FALLBACK:
+        return None
+    defaults = (await Config.get('ui.default_models')) or ''
+    first = next((item.strip() for item in defaults.split(',') if item.strip()), None)
+    candidate = models.get(first) if first else None
+    if not candidate or candidate.get('available') is False or candidate.get('connection_type') != 'local':
+        return None
+    # A router or function can choose its own destination. Never infer locality from a provider name.
+    if candidate.get('owned_by') not in {'openai', 'ollama'} or candidate.get('pipe') or candidate.get('router'):
+        return None
+    if candidate.get('owned_by') == 'ollama' and not candidate.get('explicitly_local'):
+        return None
+    return candidate
+
+
 @app.get('/api/models')
 @app.get('/api/v1/models')  # Experimental: Compatibility with OpenAI API
 async def get_models(
@@ -869,6 +886,15 @@ async def get_models(
     # Access-filter first so the per-model payload work below only runs for
     # models the caller can actually see.
     models = await get_filtered_models(models, user)
+
+    # Advertise fallback only when the caller can see the destination. Keep the
+    # registry unchanged and check access again when the user submits a turn.
+    if any(model.get('preset') and model.get('available') is False for model in models):
+        fallback = await local_model_fallback({model['id']: model for model in models})
+        if fallback:
+            for model in models:
+                if model.get('preset') and model.get('available') is False:
+                    model.update(available=True, local_fallback=True, connection_type='local')
 
     # The user's own connections, reached through their Tether. Shared models win on id clashes.
     if refresh:
@@ -1153,19 +1179,10 @@ async def chat_completion(
                 model_info and model_info.base_model_id and model_info.base_model_id not in request.app.state.MODELS
             )
 
-            if missing_base_model and ENABLE_CUSTOM_MODEL_FALLBACK:
-                fallback_model_id = next(
-                    (
-                        model_id.strip()
-                        for model_id in ((await Config.get('ui.default_models')) or '').split(',')
-                        if model_id.strip()
-                    ),
-                    None,
-                )
-                if fallback_model_id:
-                    fallback_model = request.app.state.MODELS.get(fallback_model_id)
-                    if fallback_model and fallback_model.get('connection_type') != 'local':
-                        raise HTTPException(400, 'Model unavailable. Select another model to continue.')
+            if missing_base_model:
+                fallback_model = await local_model_fallback(request.app.state.MODELS)
+                if fallback_model is None:
+                    raise HTTPException(400, 'Model unavailable. Select another model to continue.')
 
             # Check if user has access to the model
             if (
@@ -1207,8 +1224,6 @@ async def chat_completion(
 
         # Check base model existence for custom models
         if missing_base_model:
-            if fallback_model is None:
-                raise Exception('Model not found')
             # Update model and form_data so routing uses the fallback model's type
             model = fallback_model
             form_data['model'] = fallback_model['id']

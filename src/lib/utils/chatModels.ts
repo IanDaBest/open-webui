@@ -2,6 +2,7 @@ type CatalogModel = {
 	id: string;
 	connection_type?: string;
 	available?: boolean;
+	local_fallback?: boolean;
 	ollama?: { remote_host?: string; remote_model?: string };
 	info?: { meta?: { hidden?: boolean } };
 };
@@ -29,7 +30,7 @@ export function modelUnavailable(models: CatalogModel[], id: string): boolean {
 export function executionLabel(model: CatalogModel) {
 	if (model.available === false) return 'Unavailable';
 	if (model.ollama?.remote_host || model.ollama?.remote_model) return 'Remote';
-	if (model.connection_type === 'local') return 'Local';
+	if (model.connection_type === 'local') return model.local_fallback ? 'Local fallback' : 'Local';
 	if (model.connection_type === 'external') return 'Remote';
 	return 'Location unknown';
 }
