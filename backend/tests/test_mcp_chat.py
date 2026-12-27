@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 import httpx
+import pytest
 import socketio
 import uvicorn
 from mcp.server.mcpserver import MCPServer
@@ -59,7 +60,11 @@ def services(key, calls):
             delta = {'tool_calls': [{'index': 0, 'id': 'call_weather', 'type': 'function', 'function': function}]}
             reason = 'tool_calls'
         else:
-            delta = {'content': 'Unexpected tools'}
+            delta = {
+                'content': 'Unexpected tools'
+                if any(name.startswith('weather_') for name in tools)
+                else 'Weather tools unavailable'
+            }
             reason = 'stop'
 
         def stream():
@@ -91,7 +96,7 @@ def services(key, calls):
             thread.join(timeout=10)
 
 
-def ask(owner, client, prompt):
+def ask(owner, client, prompt, *, files=None):
     mid = str(uuid4())
     message = {
         'id': str(uuid4()),
@@ -102,6 +107,8 @@ def ask(owner, client, prompt):
         'models': [MODEL],
         'timestamp': int(time.time()),
     }
+    if files:
+        message['files'] = files
     payload = {
         'model': MODEL,
         'stream': True,
@@ -122,10 +129,11 @@ def ask(owner, client, prompt):
             break
         time.sleep(0.2)
     assert reply.get('done'), reply
-    return json.dumps(reply['output'])
+    return chat, json.dumps(reply['output'])
 
 
-def test_mcp_chat(tmp_path):
+@pytest.fixture
+def workspace(tmp_path):
     calls = []
     key = secrets.token_hex(16)
     admin = {'email': 'admin@example.test', 'password': secrets.token_urlsafe(24)}
@@ -157,19 +165,113 @@ def test_mcp_chat(tmp_path):
             assert [spec['name'] for spec in specs] == ['forecast']
             signup = {'name': 'Other', 'email': 'other@example.test', 'password': secrets.token_urlsafe(24)}
             owner.post('/api/v1/auths/add', json=signup | {'role': 'user'}).raise_for_status()
-            assert other.post('/api/v1/auths/signin', json=signup).raise_for_status().json()['role'] == 'user'
-            denied = other.get(SPECS)
-            assert denied.status_code == 404 and denied.json()['detail'] == 'Tool not found'
-            assert not calls
+            delegate = other.post('/api/v1/auths/signin', json=signup).raise_for_status().json()
+            assert delegate['role'] == 'user'
             owner.get('/api/models').raise_for_status()
-            client = socketio.Client(reconnection=False)
-            client.connect(url, socketio_path='ws/socket.io', transports=['websocket'], auth={'token': token})
-            try:
-                output = ask(owner, client, 'Weather in Oslo?')
-                assert 'Pack sunglasses' in output
-                assert calls == ['Oslo']
-                denied_output = ask(owner, client, 'Use filtered tool')
-                assert 'Requested tool unavailable' in denied_output, denied_output
-                assert calls == ['Oslo']
-            finally:
-                client.disconnect()
+            yield owner, other, token, delegate, connection, calls
+
+
+@contextmanager
+def chat_socket(account, token):
+    client = socketio.Client(reconnection=False)
+    client.connect(str(account.base_url), socketio_path='ws/socket.io', transports=['websocket'], auth={'token': token})
+    try:
+        yield client
+    finally:
+        client.disconnect()
+
+
+def test_mcp_chat(workspace):
+    owner, other, token, _, _, calls = workspace
+    denied = other.get(SPECS)
+    assert denied.status_code == 404 and denied.json()['detail'] == 'Tool not found'
+    assert not calls
+    with chat_socket(owner, token) as client:
+        _, output = ask(owner, client, 'Weather in Oslo?')
+        assert 'Pack sunglasses' in output
+        assert calls == ['Oslo']
+        _, denied_output = ask(owner, client, 'Use filtered tool')
+        assert 'Requested tool unavailable' in denied_output, denied_output
+        assert calls == ['Oslo']
+
+
+def test_delegated_access_and_revocation(workspace):
+    owner, other, token, delegate, connection, calls = workspace
+    grants = [{'principal_type': 'user', 'principal_id': delegate['id'], 'permission': 'read'}]
+    content = b'Forecast notes for the trip'
+    upload = (
+        owner.post('/api/v1/files/?process=false', files={'file': ('trip.txt', content, 'text/plain')})
+        .raise_for_status()
+        .json()
+    )
+    file_path = f'/api/v1/files/{upload["id"]}'
+    attachment = {'type': 'file', 'id': upload['id'], 'name': 'trip.txt'}
+    with chat_socket(owner, token) as client:
+        chat_id, output = ask(owner, client, 'Weather in Oslo?', files=[attachment])
+    assert 'Pack sunglasses' in output
+    chat_path = f'/api/v1/chats/{chat_id}'
+    share_id = owner.post(f'{chat_path}/share').raise_for_status().json()['share_id']
+    snapshot = f'/api/v1/chats/share/{share_id}'
+    access = f'/api/v1/chats/shared/{chat_id}/access/update'
+
+    def messages(path):
+        return owner.get(path).raise_for_status().json()['chat']['history']['messages']
+
+    user_message_id = next(key for key, msg in messages(chat_path).items() if msg['role'] == 'user')
+    revision = 'Owner-only revision'
+    owner.post(f'{chat_path}/messages/{user_message_id}', json={'content': revision}).raise_for_status()
+    assert messages(chat_path)[user_message_id]['content'] == revision
+
+    def check_private():
+        assert other.get(chat_path).status_code == 401
+        assert other.get(snapshot).status_code == 401
+        assert other.get(file_path).status_code == 404
+        assert other.get(f'{file_path}/content').status_code == 404
+
+    def check_connector(allowed):
+        tools = other.get('/api/v1/tools/').raise_for_status().json()
+        assert (SERVER in {tool['id'] for tool in tools}) == allowed
+        response = other.get(SPECS)
+        if allowed:
+            assert [spec['name'] for spec in response.raise_for_status().json()['specs']] == ['forecast']
+        else:
+            assert response.status_code == 404
+
+    check_private()
+    check_connector(False)
+    owner.post(access, json={'access_grants': grants}).raise_for_status()
+    shared = other.get(snapshot).raise_for_status().json()
+    assert shared['write_access'] is False
+    assert shared['chat']['history']['messages'][user_message_id]['content'] == 'Weather in Oslo?'
+    assert revision not in json.dumps(shared['chat'])
+    assert other.get(chat_path).status_code == 401
+    assert other.get(file_path).raise_for_status().json()['id'] == upload['id']
+    assert other.get(f'{file_path}/content').raise_for_status().content == content
+    check_connector(False)
+
+    # Keep model access constant so revoking the connector tests only its own grant.
+    model = {'id': MODEL, 'name': 'Fixture', 'params': {}, 'meta': {}, 'access_grants': grants}
+    owner.post('/api/v1/models/create', json=model).raise_for_status()
+    other.get('/api/models?refresh=true').raise_for_status()
+
+    def set_connector_grants(entries):
+        connection['config']['access_grants'] = entries
+        owner.post('/api/v1/configs/connectors', json={'TOOL_SERVER_CONNECTIONS': [connection]}).raise_for_status()
+
+    set_connector_grants(grants)
+    check_connector(True)
+    owner.post(access, json={'access_grants': []}).raise_for_status()
+    check_private()
+    with chat_socket(other, delegate['token']) as client:
+        _, reply = ask(other, client, 'Weather in Oslo?')
+        assert 'Pack sunglasses' in reply
+        assert calls == ['Oslo', 'Oslo']
+        set_connector_grants([])
+        check_connector(False)
+        _, reply = ask(other, client, 'Weather in Oslo?')
+        assert 'Weather tools unavailable' in reply, reply
+        assert calls == ['Oslo', 'Oslo']
+
+    assert owner.get(snapshot).is_success
+    assert owner.get(f'{file_path}/content').raise_for_status().content == content
+    assert owner.get(SPECS).is_success
