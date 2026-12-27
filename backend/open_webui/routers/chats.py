@@ -1718,6 +1718,21 @@ async def update_chat_params(
 
 
 # Add Chat Messages By Id
+class MergeBranchesForm(BaseModel):
+    parent_ids: tuple[str, str]
+    prompt: str
+
+
+@router.post('/{id}/merge', response_model=ChatResponse)
+async def merge_chat_branches(request: Request, id: str, form_data: MergeBranchesForm, user=Depends(get_verified_user)):
+    prompt = form_data.prompt.strip()
+    if not prompt or '\x00' in prompt or not all(form_data.parent_ids):
+        raise HTTPException(422, 'Choose two branches and enter a merge prompt.')
+    chat = await Chats.merge_branches(id, user.id, form_data.parent_ids, prompt)
+    await publish_event(request, EVENTS.CHAT_UPDATED, actor=user, subject_id=id, data={'title': chat.title})
+    return await shared_chat_response(chat, user)
+
+
 class MessagesForm(BaseModel):
     messages: dict[str, dict]
 
