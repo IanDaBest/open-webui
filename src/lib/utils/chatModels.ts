@@ -1,0 +1,35 @@
+type CatalogModel = {
+	id: string;
+	connection_type?: string;
+	available?: boolean;
+	ollama?: { remote_host?: string; remote_model?: string };
+	info?: { meta?: { hidden?: boolean } };
+};
+
+// A missing preference must survive a catalog refresh. Otherwise a different
+// provider can become the target of a queued prompt without a selection.
+export function chatModelIds(
+	models: CatalogModel[],
+	...preferences: (string[] | null | undefined)[]
+): string[] {
+	for (const preference of preferences) {
+		const ids = [...new Set((preference ?? []).filter(Boolean))];
+		if (ids.length) return ids;
+	}
+	const first = models.find((model) => !model.info?.meta?.hidden && model.available !== false);
+	return first ? [first.id] : [];
+}
+
+export function modelUnavailable(models: CatalogModel[], id: string): boolean {
+	if (!id || id.startsWith('agent:')) return false;
+	const model = models.find((entry) => entry.id === id);
+	return !model || model.available === false;
+}
+
+export function executionLabel(model: CatalogModel) {
+	if (model.available === false) return 'Unavailable';
+	if (model.ollama?.remote_host || model.ollama?.remote_model) return 'Remote';
+	if (model.connection_type === 'local') return 'Local';
+	if (model.connection_type === 'external') return 'Remote';
+	return 'Location unknown';
+}

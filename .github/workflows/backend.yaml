@@ -79,6 +79,11 @@ jobs:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
 
+      - name: Check model location and explicit reselection
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+        run: .venv/bin/python -m pytest -q backend/tests/test_model_location.py
+
       - name: Check credential lifecycle and logs
         run: .venv/bin/python -m pytest -q backend/tests/test_credentials.py
 

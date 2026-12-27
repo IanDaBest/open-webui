@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { executionLabel } from '$lib/utils/chatModels';
 	import Comments from '$lib/components/comments/Comments.svelte';
 	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
 	let comments: CommentsRequest | null = null;
@@ -217,16 +218,29 @@
 		)
 	).sort((a, b) => a.localeCompare(b));
 
-	let selectedModel = '';
+	let selectedModel: (typeof items)[number] | undefined;
 	$: selectedValues = values ?? (value ? [value] : []);
 	$: primaryValue = selectedValues[0] ?? '';
-	$: selectedModel = items.find((item) => item.value === primaryValue) ?? '';
+	$: selectedModel = items.find((item) => item.value === primaryValue);
 	$: selectedCount = selectedValues.filter(Boolean).length;
+	$: statuses = [
+		...new Set(
+			selectedValues.filter(Boolean).map((id) => {
+				const item = items.find((entry) => entry.value === id);
+				return item
+					? executionLabel(item.model)
+					: id.startsWith('agent:')
+						? 'Location unknown'
+						: 'Unavailable';
+			})
+		)
+	];
+	$: locationLabel = statuses.map((status) => $i18n.t(status)).join(' / ');
 	$: triggerLabel = selectedModel
 		? compareEnabled && selectedCount > 1
 			? `${selectedModel.label} +${selectedCount - 1}`
 			: selectedModel.label
-		: (placeholder ?? $i18n.t('Select a model'));
+		: primaryValue || (placeholder ?? $i18n.t('Select a model'));
 
 	let searchValue = '';
 
@@ -448,11 +462,16 @@
 
 		if (values) {
 			if (compareEnabled) {
-				const nextValues = selectedValues.includes(item.value)
-					? selectedValues.length > 1
-						? selectedValues.filter((selectedValue) => selectedValue !== item.value)
-						: selectedValues
-					: [...selectedValues.filter(Boolean), item.value];
+				const present = selectedValues.filter(
+					(id) =>
+						id.startsWith('agent:') ||
+						items.some((entry) => entry.value === id && entry.model.available !== false)
+				);
+				const nextValues = present.includes(item.value)
+					? present.length > 1
+						? present.filter((selectedValue) => selectedValue !== item.value)
+						: present
+					: [...present, item.value];
 
 				values = nextValues.length ? nextValues : [item.value];
 				value = values[0];
@@ -898,8 +917,10 @@
 		class="focus-ring relative w-full {($settings?.highContrastMode ?? false)
 			? ''
 			: 'outline-hidden focus:outline-hidden'}"
-		aria-label={selectedModel
-			? $i18n.t('Selected model: {{modelName}}', { modelName: triggerLabel })
+		aria-label={primaryValue
+			? $i18n.t('Selected model: {{modelName}}', {
+					modelName: [triggerLabel, locationLabel].filter(Boolean).join(', ')
+				})
 			: (placeholder ?? $i18n.t('Select a model'))}
 		aria-haspopup="listbox"
 		aria-expanded={show}
@@ -918,6 +939,12 @@
 			}}
 		>
 			<span class="min-w-0 flex-1 truncate">{triggerLabel}</span>
+			{#if locationLabel}
+				<span
+					class="ms-1.5 shrink-0 self-center text-xs font-medium"
+					class:text-amber-600={statuses.includes('Unavailable')}>{locationLabel}</span
+				>
+			{/if}
 			<ChevronDown className="ms-1 size-2.5 shrink-0 self-center" strokeWidth="2.5" />
 		</div>
 	</button>

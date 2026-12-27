@@ -1164,6 +1164,8 @@ async def chat_completion(
                 )
                 if fallback_model_id:
                     fallback_model = request.app.state.MODELS.get(fallback_model_id)
+                    if fallback_model and fallback_model.get('connection_type') != 'local':
+                        raise HTTPException(400, 'Model unavailable. Select another model to continue.')
 
             # Check if user has access to the model
             if (

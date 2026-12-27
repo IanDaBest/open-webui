@@ -488,8 +488,11 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
 
     log.debug('get_all_models() returned %s models', len(models))
 
+    active_ids = {model['id'] for model in models}
     models_dict = {}
     for model in models:
+        if model.get('preset') and (model.get('info') or {}).get('base_model_id') not in active_ids:
+            model['available'] = False
         model = model.copy()
         if model.get('ollama'):
             # Keep the moving expiry in the API response, outside the registry signature.

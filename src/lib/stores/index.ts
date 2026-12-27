@@ -268,6 +268,8 @@ export interface AgentModel extends BaseModel {
 }
 
 type BaseModel = {
+	connection_type?: string;
+	available?: boolean;
 	id: string;
 	name: string;
 	info?: ModelConfig;
@@ -297,6 +299,8 @@ export interface OllamaModel extends BaseModel {
 	modified_at: string;
 	digest: string;
 	ollama?: {
+		remote_host?: string;
+		remote_model?: string;
 		name?: string;
 		model?: string;
 		modified_at: string;

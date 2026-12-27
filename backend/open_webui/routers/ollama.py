@@ -357,6 +357,9 @@ def merge_models_lists(model_lists) -> list[dict]:
                 merged[model_id] = entry
             else:
                 merged[model_id]['urls'].append(idx)
+                # Any replica may serve a request. Never describe a mixed pool as local.
+                if entry.get('connection_type') != merged[model_id].get('connection_type'):
+                    merged[model_id]['connection_type'] = 'external'
     return list(merged.values())
 
 
@@ -429,8 +432,10 @@ async def get_all_models(request: Request, user: UserModel | None = None):
                     m['name'] = f'{prefix_id}.{m["name"]}'
             if allowed_tags:
                 m['tags'] = allowed_tags
-            if connection_type:
-                m['connection_type'] = connection_type
+            if m.get('remote_host') or m.get('remote_model'):
+                m['connection_type'] = 'external'
+            else:
+                m['connection_type'] = connection_type or 'unknown'
 
     models_dict = {'models': merge_models_lists(r.get('models', []) if r else None for r in responses)}
 
