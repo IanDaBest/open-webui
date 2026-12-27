@@ -63,6 +63,9 @@ jobs:
       - name: Install test dependencies
         run: uv sync --locked --no-install-project
 
+      - name: Check Ollama and OpenAI-compatible streaming with loopback providers
+        run: .venv/bin/python -m pytest -q backend/tests/test_provider_streams.py
+
       - name: Check native MCP discovery and invocation
         run: .venv/bin/python -m pytest -q backend/tests/test_mcp_chat.py
 

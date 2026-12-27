@@ -4,19 +4,16 @@ import base64
 import hashlib
 import json
 import os
-import queue
 import secrets
 import threading
-import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
 
 import httpx
 import pytest
-import socketio
 
+from chat_client import connect, send, wait_event
 from webui_server import BACKEND, run_server, server_env
 
 MODEL = 'editor-fixture'
@@ -95,62 +92,6 @@ def authorize(editor, page):
     return editor.post(f'{SESSIONS}/exchange', json=exchange).raise_for_status().json()['token']
 
 
-def send(editor, socket, chat_id, parent, text):
-    user_id, reply_id = str(uuid4()), str(uuid4())
-    message = {
-        'id': user_id,
-        'role': 'user',
-        'content': text,
-        'parentId': parent,
-        'childrenIds': [reply_id],
-        'models': [MODEL],
-        'timestamp': int(time.time()),
-    }
-    payload = {
-        'chat_id': chat_id,
-        'session_id': socket.get_sid(),
-        'model': MODEL,
-        'stream': True,
-        'id': reply_id,
-        'user_message': message,
-        'parent_id': parent,
-        'messages': [{'role': 'user', 'content': text}],
-    }
-    result = editor.post('/api/chat/completions', json=payload).raise_for_status().json()
-    assert result['chat_id'] == chat_id and result['run_ids']
-    return user_id, reply_id, result['run_ids']
-
-
-@contextmanager
-def connect(url, token):
-    socket = socketio.Client(reconnection=False)
-    events = queue.Queue()
-    socket.on('events', events.put)
-    socket.connect(url, socketio_path='ws/socket.io', transports=['websocket'], auth={'token': token})
-    try:
-        yield socket, events
-    finally:
-        socket.disconnect()
-
-
-def wait_event(events, chat_id, reply_id, kind):
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        try:
-            item = events.get(timeout=0.5)
-        except queue.Empty:
-            continue
-        if item.get('chat_id') != chat_id or item.get('message_id') != reply_id:
-            continue
-        event = item['data']
-        data = event.get('data') or {}
-        if event['type'] == kind and (
-            kind != 'response:completion' or data.get('type') == 'response.output_text.delta'
-        ):
-            return data
-    pytest.fail(f'Missing {kind} for {reply_id}')
-
-
 def test_editor_chat(tmp_path):
     if os.getenv('REQUIRE_BROWSER_TESTS') == '1':
         from playwright import sync_api as playwright
@@ -193,13 +134,13 @@ def test_editor_chat(tmp_path):
             path = f'{CHATS}/{chat_id}'
             history = editor.get(path).raise_for_status().json()['chat']['history']
             with connect(url, token) as (socket, events):
-                uid, rid, _ = send(editor, socket, chat_id, history['currentId'], 'Editor question')
+                uid, rid, _ = send(editor, socket, chat_id, history['currentId'], 'Editor question', model=MODEL)
                 assert wait_event(events, chat_id, rid, 'response:completion')['delta'] == 'Editor response'
                 playwright.expect(page.get_by_text('Editor response.', exact=True)).to_be_visible(timeout=15000)
                 page.reload()
                 playwright.expect(page).to_have_url(f'{url}/c/{chat_id}')
                 playwright.expect(page.get_by_text('Editor response.', exact=True)).to_be_visible()
-                second, partial, runs = send(editor, socket, chat_id, rid, 'Stop here')
+                second, partial, runs = send(editor, socket, chat_id, rid, 'Stop here', model=MODEL)
                 assert wait_event(events, chat_id, partial, 'response:completion')['delta'] == 'Partial response'
 
             with (
