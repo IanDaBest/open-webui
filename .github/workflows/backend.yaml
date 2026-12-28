@@ -98,6 +98,9 @@ jobs:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
 
+      - name: Check report privacy, deduplication and delivery with mocked GitHub
+        run: .venv/bin/python -m pytest -q backend/tests/test_issue_reports.py
+
       - name: Check model location and explicit reselection
         env:
           REQUIRE_BROWSER_TESTS: '1'
