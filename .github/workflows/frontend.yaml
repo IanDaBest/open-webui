@@ -8,6 +8,11 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      sync_candidate:
+        required: true
+        type: string
   push:
     branches: [main, dev]
     paths-ignore: ['backend/**', 'pyproject.toml', 'uv.lock']
@@ -16,7 +21,7 @@ on:
     paths-ignore: ['backend/**', 'pyproject.toml', 'uv.lock']
 
 concurrency:
-  group: frontend-${{ github.ref }}
+  group: frontend-${{ inputs.sync_candidate && 'sync' || 'direct' }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -26,10 +31,14 @@ jobs:
   # ── Format, i18n, and production build ────────────────────────────────────
   format-and-build:
     name: Format & Build
+    if: inputs.sync_candidate || github.base_ref != 'main' || !startsWith(github.head_ref, 'upstream-sync/')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          ref: ${{ inputs.sync_candidate }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v5.0.0
         with:
@@ -55,10 +64,14 @@ jobs:
   # ── Vitest unit tests ────────────────────────────────────────────────────
   unit-tests:
     name: Unit Tests
+    if: inputs.sync_candidate || github.base_ref != 'main' || !startsWith(github.head_ref, 'upstream-sync/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          ref: ${{ inputs.sync_candidate }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v5.0.0
         with:
