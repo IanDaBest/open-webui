@@ -82,6 +82,9 @@ jobs:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
 
+      - name: Check report privacy, deduplication and delivery with mocked GitHub
+        run: .venv/bin/python -m pytest -q backend/tests/test_issue_reports.py
+
       - name: Check credential lifecycle and logs
         run: .venv/bin/python -m pytest -q backend/tests/test_credentials.py
 
