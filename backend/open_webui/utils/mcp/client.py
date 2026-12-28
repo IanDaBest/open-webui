@@ -80,6 +80,10 @@ class OAuthTokenAuth(httpx2.Auth):
                 yield request
 
 
+class MCPToolResultError(Exception):
+    """The server responded with an explicit isError result."""
+
+
 class MCPClient:
     def __init__(self, event_caller=None, server_name=''):
         self.client: Optional[Client] = None
@@ -258,7 +262,7 @@ class MCPClient:
         texts = [item['text'] for item in result_content if item['type'] == 'text']
 
         if result_dict.get('isError'):
-            raise Exception('\n'.join(texts) or 'MCP tool call returned an error.')
+            raise MCPToolResultError('\n'.join(texts) or 'MCP tool call returned an error.')
 
         structured_content = result_dict.get('structuredContent')
         if structured_content is None:

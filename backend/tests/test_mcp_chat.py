@@ -1,6 +1,8 @@
 """Exercise native tool discovery and invocation against a loopback MCP server."""
 
+import asyncio
 import json
+import os
 import secrets
 import socket
 import threading
@@ -13,6 +15,7 @@ import pytest
 import socketio
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
@@ -28,9 +31,13 @@ def services(key, calls):
     mcp = MCPServer('weather')
 
     @mcp.tool(structured_output=False)
-    def forecast(city: str) -> str:
+    async def forecast(city: str) -> str:
         """Return the local forecast."""
         calls.append(city)
+        if city == 'Invalid':
+            raise ToolError('Choose a valid city')
+        if city == 'Slow':
+            await asyncio.sleep(4)
         return f'{city} is sunny'
 
     @mcp.tool()
@@ -48,13 +55,26 @@ def services(key, calls):
             return JSONResponse({'choices': [{'message': {'role': 'assistant', 'content': 'Fixture'}}]})
         tools = [tool['function']['name'] for tool in body.get('tools', []) if tool['type'] == 'function']
         results = [m['content'] for m in body['messages'] if m['role'] == 'tool']
-        if results:
+        if len(results) == 1 and 'Choose a valid city' in str(results):
+            function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Oslo'})}
+            delta = {'tool_calls': [{'index': 0, 'id': 'correct_weather', 'type': 'function', 'function': function}]}
+            reason = 'tool_calls'
+        elif len(results) == 1 and 'Outcome unknown' in str(results):
+            # Even if the model tries again, do not replay an operation with an unknown outcome.
+            function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Slow'})}
+            delta = {'tool_calls': [{'index': 0, 'id': 'retry_weather', 'type': 'function', 'function': function}]}
+            reason = 'tool_calls'
+        elif results:
             delta = {'content': 'Pack sunglasses' if 'Oslo is sunny' in str(results) else 'Bad result'}
             if 'not found' in str(results).lower() and 'weather_hidden' in str(results):
                 delta = {'content': 'Requested tool unavailable'}
             reason = 'stop'
         elif 'weather_forecast' in tools and 'weather_hidden' not in tools:
             function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Oslo'})}
+            if body['messages'][-1]['content'] == 'Correct forecast':
+                function['arguments'] = json.dumps({'city': 'Invalid'})
+            if body['messages'][-1]['content'] == 'Slow forecast':
+                function['arguments'] = json.dumps({'city': 'Slow'})
             if body['messages'][-1]['content'] == 'Use filtered tool':
                 function = {'name': 'weather_hidden', 'arguments': '{}'}
             delta = {'tool_calls': [{'index': 0, 'id': 'call_weather', 'type': 'function', 'function': function}]}
@@ -144,6 +164,7 @@ def workspace(tmp_path):
             'ENABLE_OPENAI_API': 'true',
             'OPENAI_API_BASE_URL': api + '/v1',
             'OPENAI_API_KEY': 'model-key',
+            'AIOHTTP_CLIENT_TIMEOUT_TOOL_SERVER': '1',
         }
         with (
             run_server(tmp_path, env) as url,
@@ -193,6 +214,10 @@ def test_mcp_chat(workspace):
         _, denied_output = ask(owner, client, 'Use filtered tool')
         assert 'Requested tool unavailable' in denied_output, denied_output
         assert calls == ['Oslo']
+        chat, output = ask(owner, client, 'Correct forecast')
+        assert 'Choose a valid city' in output and 'Pack sunglasses' in output, output
+        assert not warning(owner, chat)
+        assert calls == ['Oslo', 'Invalid', 'Oslo']
 
 
 def test_delegated_access_and_revocation(workspace):
@@ -268,10 +293,68 @@ def test_delegated_access_and_revocation(workspace):
         assert calls == ['Oslo', 'Oslo']
         set_connector_grants([])
         check_connector(False)
-        _, reply = ask(other, client, 'Weather in Oslo?')
+        denied_chat, reply = ask(other, client, 'Weather in Oslo?')
+        assert 'Check the host and your access' in warning(other, denied_chat)
         assert 'Weather tools unavailable' in reply, reply
         assert calls == ['Oslo', 'Oslo']
 
     assert owner.get(snapshot).is_success
     assert owner.get(f'{file_path}/content').raise_for_status().content == content
     assert owner.get(SPECS).is_success
+
+
+def warning(account, chat):
+    history = account.get(f'/api/v1/chats/{chat}').raise_for_status().json()['chat']['history']
+    reply = history['messages'][history['currentId']]
+    return ' '.join(s['description'] for s in reply.get('statusHistory', []) if s['action'] == 'mcp_unavailable')
+
+
+def test_disconnect_timeout_and_reconnect(workspace):
+    owner, _, token, _, connection, calls = workspace
+
+    def configure(server):
+        owner.post('/api/v1/configs/connectors', json={'TOOL_SERVER_CONNECTIONS': [server]}).raise_for_status()
+
+    with chat_socket(owner, token) as client:
+        # A bound, non-listening loopback port refuses connections without contacting another service.
+        with socket.socket() as offline:
+            offline.bind(('127.0.0.1', 0))
+            configure(connection | {'url': f'http://127.0.0.1:{offline.getsockname()[1]}/mcp'})
+            chat, output = ask(owner, client, 'Weather in Oslo?')
+            assert 'Weather tools unavailable' in output
+            message = warning(owner, chat)
+            assert 'weather' in message and 'send again' in message
+            assert '127.0.0.1' not in message and connection['key'] not in message
+            assert not calls
+            if os.getenv('REQUIRE_BROWSER_TESTS') == '1':
+                check_saved_warning(owner, token, chat, message)
+
+        configure(connection)
+        chat, output = ask(owner, client, 'Slow forecast')
+        assert 'Check whether it completed' in warning(owner, chat)
+        assert 'Outcome unknown' in output
+        assert 'MCP tools unavailable for this turn' in output
+        assert calls == ['Slow']
+
+        chat, output = ask(owner, client, 'Weather in Oslo?')
+        assert 'Pack sunglasses' in output
+        assert not warning(owner, chat)
+        assert calls == ['Slow', 'Oslo']
+
+
+def check_saved_warning(owner, token, chat, message):
+    from playwright import sync_api as playwright
+
+    with playwright.sync_playwright() as runner:
+        browser = runner.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+        url = str(owner.base_url)
+        page = browser.new_page(base_url=url, locale='en-US')
+        page.route(
+            '**/*',
+            lambda route: route.continue_() if route.request.url.startswith(url.rstrip('/') + '/') else route.abort(),
+        )
+        page.context.add_cookies([{'name': name, 'value': value, 'url': url} for name, value in owner.cookies.items()])
+        page.add_init_script(f'localStorage.setItem("token", {json.dumps(token)})')
+        page.goto(f'/c/{chat}')
+        playwright.expect(page.get_by_role('alert').filter(has_text=message)).to_be_visible(timeout=15000)
+        browser.close()

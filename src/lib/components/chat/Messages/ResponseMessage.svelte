@@ -230,6 +230,15 @@
 
 	$: parentMessage = history.messages[message?.parentId];
 	$: statusEntries = message?.statusHistory ?? [...(message?.status ? [message?.status] : [])];
+	$: mcpWarnings = [
+		...new Set(
+			statusEntries
+				.filter((entry) => entry.action === 'mcp_unavailable')
+				.map((entry) => entry.description)
+		)
+	];
+	$: otherStatuses =
+		message?.statusHistory?.filter((entry) => entry.action !== 'mcp_unavailable') ?? [];
 	$: hasVisibleStatus =
 		(model?.info?.meta?.capabilities?.status_updates ?? true) &&
 		statusEntries.length > 0 &&
@@ -803,8 +812,13 @@
 			<div>
 				<div class="chat-{message.role} w-full min-w-full">
 					<div>
+						{#each mcpWarnings as warning}
+							<div role="alert" class="my-2 text-sm break-words text-amber-800 dark:text-amber-300">
+								{warning}
+							</div>
+						{/each}
 						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
-							<StatusHistory statusHistory={message?.statusHistory} />
+							<StatusHistory statusHistory={otherStatuses} />
 						{/if}
 
 						{#if message?.files && message.files?.filter( (f) => ['image', 'video', 'file'].includes(f.type) ).length > 0}
