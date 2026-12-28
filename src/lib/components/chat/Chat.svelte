@@ -24,6 +24,7 @@
 	import { WEBUI_BASE_URL } from '$lib/constants';
 	import { getModels } from '$lib/apis';
 	import equal from 'fast-deep-equal';
+	import { chatModelIds, modelUnavailable } from '$lib/utils/chatModels';
 
 	import {
 		chatId as _chatId,
@@ -86,7 +87,6 @@
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 
 	import {
-		resolveDefaultModelIds,
 		convertMessagesToHistory,
 		copyToClipboard,
 		getMessageContentParts,
@@ -403,7 +403,7 @@
 			)
 		)
 			return modelIds;
-		const selected = resolveDefaultModelIds(
+		const selected = chatModelIds(
 			$models ?? [],
 			modelIds,
 			$settings?.models,
@@ -3347,10 +3347,6 @@
 					(temporary ?? (param ? param === 'true' : !!$settings?.temporaryChatByDefault)))
 		);
 
-		const availableModels = ($models ?? [])
-			.filter((m) => !(m?.info?.meta?.hidden ?? false))
-			.map((m) => m.id);
-
 		const defaultModels = normalizeSelectedModels();
 		let agentModels: Promise<void> | null = null;
 
@@ -3374,24 +3370,10 @@
 		if (searchParams.get('models') || searchParams.get('model')) {
 			const urlModels = (searchParams.get('models') || searchParams.get('model') || '')?.split(',');
 
-			if (urlModels.length === 1) {
-				if (!($models ?? []).find((m) => m.id === urlModels[0])) {
-					// Model not found; open model selector and prefill
-					modelSearch = urlModels[0];
-				} else {
-					// Model found; set it as selected
-					selectedModels = urlModels;
-				}
-			} else {
-				// Multiple models; set as selected
-				selectedModels = urlModels;
+			selectedModels = urlModels;
+			if (urlModels.length === 1 && modelUnavailable($models ?? [], urlModels[0])) {
+				modelSearch = urlModels[0];
 			}
-
-			// Unavailable models filtering
-			selectedModels = selectedModels.filter(
-				(modelId) =>
-					modelId.startsWith('agent:') || ($models ?? []).map((m) => m.id).includes(modelId)
-			);
 		} else {
 			if (destinationFolder) {
 				// A configured folder machine overrides the previous selection.
@@ -3419,28 +3401,11 @@
 				}
 			}
 
-			// Unavailable & hidden models filtering
+			// Retain unavailable choices until the user selects a replacement.
 			selectedModels = normalizeSelectedModels(selectedModels);
 		}
 
-		// Ensure at least one model is selected
-		if (selectedModels.length === 0 || (selectedModels.length === 1 && selectedModels[0] === '')) {
-			if (availableModels.length > 0) {
-				if (defaultModels && defaultModels.length > 0) {
-					selectedModels = defaultModels.filter((modelId) => availableModels.includes(modelId));
-				}
-
-				if (
-					selectedModels.length === 0 ||
-					(selectedModels.length === 1 && selectedModels[0] === '')
-				) {
-					// Only fall back to first available model if default models didn't resolve
-					selectedModels = [availableModels?.at(0) ?? ''];
-				}
-			} else {
-				selectedModels = [''];
-			}
-		}
+		if (!selectedModels.some(Boolean)) selectedModels = defaultModels;
 
 		if (!($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true))) {
 			selectedModels = selectedModels.length > 0 ? [selectedModels[0]] : [''];
@@ -3612,12 +3577,6 @@
 			messageInput?.setTextHandler(q);
 		}
 
-		selectedModels = selectedModels.map((modelId) =>
-			modelId.startsWith('agent:') || ($models ?? []).map((m) => m.id).includes(modelId)
-				? modelId
-				: ''
-		);
-
 		await tick();
 		if (!$mobile) messageInput?.focus({ preventScroll: true });
 		if (queuedPrompt) submitHandler(queuedPrompt);
@@ -3723,14 +3682,6 @@
 				}
 
 				if (signal.aborted) return;
-
-				// An empty model list is not evidence that the chat's models are gone.
-				if (($models ?? []).length > 0) {
-					selectedModels = selectedModels.filter(
-						(modelId) =>
-							modelId.startsWith('agent:') || ($models ?? []).map((m) => m.id).includes(modelId)
-					);
-				}
 
 				if (!($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true))) {
 					selectedModels = selectedModels.length > 0 ? [selectedModels[0]] : [''];
@@ -5040,16 +4991,6 @@
 		if (bridgeRequest && (selectedModelIds.length !== 1 || !bridgeRequest.modelId))
 			return { status: 'rejected' };
 
-		const _selectedModels = selectedModels.map((modelId) =>
-			modelId.startsWith('agent:') || ($models ?? []).map((m) => m.id).includes(modelId)
-				? modelId
-				: ''
-		);
-
-		if (!equal(selectedModels, _selectedModels)) {
-			selectedModels = _selectedModels;
-		}
-
 		if (String(userPrompt).trim() === '/compact') {
 			clearCommandInput();
 			await handleManualCompact();
@@ -5105,6 +5046,10 @@
 		}
 		if (userPrompt === '' && files.length === 0) {
 			toast.error($i18n.t('Please enter a prompt'));
+			return { status: 'rejected' };
+		}
+		if (selectedModelIds.some((id) => modelUnavailable($models ?? [], id))) {
+			toast.error($i18n.t('Model unavailable. Select another model to continue.'));
 			return { status: 'rejected' };
 		}
 		if (selectedModels.includes('')) {
@@ -5281,6 +5226,10 @@
 			atSelectedModel = undefined;
 		}
 		const selectedModelIds = modelId ? [modelId] : selectedModels;
+		if (selectedModelIds.some((id) => modelUnavailable($models ?? [], id))) {
+			toast.error($i18n.t('Model unavailable. Select another model to continue.'));
+			return;
+		}
 		if (!modelId && history.messages[parentId]) {
 			history.messages[parentId].models = [...selectedModelIds];
 		}
@@ -5877,6 +5826,10 @@
 	};
 
 	const submitMessage = async (parentId, prompt) => {
+		if (selectedModelIds.some((id) => modelUnavailable($models ?? [], id))) {
+			toast.error($i18n.t('Model unavailable. Select another model to continue.'));
+			return { status: 'rejected' };
+		}
 		if (selectedModels.includes('')) {
 			toast.error($i18n.t('Model not selected'));
 			return;
