@@ -1,0 +1,39 @@
+{
+	"name": "open-webui-chat",
+	"displayName": "Open WebUI Chat",
+	"description": "Read and continue existing Open WebUI chats.",
+	"version": "0.1.0",
+	"private": true,
+	"publisher": "local",
+	"engines": {
+		"vscode": "^1.100.0"
+	},
+	"extensionKind": [
+		"ui"
+	],
+	"capabilities": {
+		"untrustedWorkspaces": {
+			"supported": false
+		}
+	},
+	"main": "./extension.js",
+	"contributes": {
+		"commands": [
+			{
+				"command": "openWebUI.signIn",
+				"title": "Open WebUI: Sign In"
+			},
+			{
+				"command": "openWebUI.chat",
+				"title": "Open WebUI: Open and Continue Chat"
+			},
+			{
+				"command": "openWebUI.signOut",
+				"title": "Open WebUI: Sign Out"
+			}
+		]
+	},
+	"dependencies": {
+		"socket.io-client": "4.8.3"
+	}
+}

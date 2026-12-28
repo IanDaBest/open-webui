@@ -15,10 +15,10 @@ on:
         type: string
   push:
     branches: [main, dev]
-    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
   pull_request:
     branches: [main, dev]
-    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
 
 concurrency:
   group: backend-${{ inputs.sync_candidate && 'sync' || 'direct' }}-${{ github.ref }}
@@ -113,6 +113,14 @@ jobs:
 
       - name: Check credential lifecycle and logs
         run: .venv/bin/python -m pytest -q backend/tests/test_credentials.py
+
+      - name: Exercise VS Code chat client against the browser workspace
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+        run: |
+          npm ci --prefix extensions/vscode --ignore-scripts
+          node --test extensions/vscode/check-client.js
+          .venv/bin/python -m pytest -q backend/tests/test_vscode_chat.py
 
       - name: Run chat compatibility tests
         env:
