@@ -79,3 +79,39 @@ proposed graph, including imports and replay.
   content and block continuation through M. Offer to retry or explicitly
   branch from an accessible point such as L2. Never silently send just the
   primary path. A merge grants no new read or transfer rights.
+
+## Storage API (#23)
+
+An authenticated chat owner can call `POST /api/v1/chats/{id}/merge` with
+two distinct, completed assistant tips and a prompt. For example,
+
+```json
+{
+	"parent_ids": ["L2", "R2"],
+	"prompt": "Compare the travel times."
+}
+```
+
+Read the new user turn at `chat.history.messages[chat.history.currentId]`
+in the response. Its `mergeParents` array contains two ordered
+`{ "id": "...", "revision": "..." }` objects. Each revision matches the
+source message's server-assigned `mergeRevision`. The links live in the
+existing message JSON alongside the ordinary primary parent column. Only
+the first parent gains a visible child. Both tips are consumed for merge
+selection. The server serializes selection and insertion under the chat
+write lock. A competing request must reload and select fresh heads.
+
+A missing or non-owned chat returns 404. Invalid input shape or a blank
+prompt returns 422. A stale, incomplete, disconnected, inaccessible or
+cyclic source graph returns 409. The endpoint requires owner-authored
+history and owned file IDs on the selected paths. It does not invoke a
+model or transfer attachments.
+
+This first storage operation pins existing rows. Branch from a source to
+make changes. In-place edits to pinned content, removal of protected
+messages and copying revision links into another chat are rejected.
+Legacy saves may omit the new fields. The server preserves them.
+Continuation through a merge via the normal turn writer is blocked until
+both paths can be assembled and authorized for dispatch. Merge selection
+and provenance UI (#25), portable import and replay of merged graphs, and
+revision-aware edits remain separate work.

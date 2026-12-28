@@ -18,6 +18,7 @@ from open_webui.models.comments import delete_resource_comments
 from open_webui.internal.db import Base, JSONField, get_async_db, get_async_db_context, strip_nul_from_json
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.automations import AutomationRun
+from open_webui.models.chat_merges import MergeConflict, source_ancestry
 from open_webui.models.chat_messages import ChatMessage, ChatMessages
 from open_webui.models.folders import Folders
 from open_webui.models.tags import Tags, delete_resource_tags, get_tag_id, resource_tag_filter
@@ -954,6 +955,10 @@ class ChatTable:
                         ):
                             updated['history']['messages'][mid] = message
                     updated['history'] = self.merge_history(updated['history'], {})
+                    for mid, old in stored['history']['messages'].items():
+                        for key in ('mergeParents', 'mergeRevision'):
+                            if key in old:
+                                updated['history']['messages'][mid].setdefault(key, old[key])
                     self._repair_chat_current_id(updated)
 
                 updated = self._clean_null_bytes(updated)
@@ -972,6 +977,8 @@ class ChatTable:
                             mid, id, message.get('user_id') or chat_item.user_id, message, db=session
                         )
                 return ChatModel.model_validate(chat_item).model_copy(update={'chat': updated})
+        except MergeConflict:
+            raise
         except Exception:
             return
 
@@ -1277,6 +1284,55 @@ class ChatTable:
         if metadata_row is not None:
             return metadata_row[0]
 
+    async def merge_branches(self, chat_id: str, owner: str, heads: tuple[str, str], prompt: str) -> ChatModel:
+        from fastapi import HTTPException
+        from open_webui.models.files import File
+
+        async with self._chat_transaction(chat_id) as (db, chat):
+            if chat is None or chat.user_id != owner:
+                raise HTTPException(404, 'Chat not found.')
+            messages = await ChatMessages.get_messages_map_by_chat_id(chat_id, db=db) or {}
+            ancestry = source_ancestry(messages, heads, owner)
+            file_ids = set()
+            for mid in ancestry:
+                files = messages[mid].get('files') or []
+                if not isinstance(files, list):
+                    raise MergeConflict()
+                for file in files:
+                    if not isinstance(file, dict) or not isinstance(file.get('id'), str):
+                        raise MergeConflict()
+                    file_ids.add(file['id'])
+            if file_ids:
+                owned = await db.scalars(select(File.id).where(File.user_id == owner, File.id.in_(file_ids)))
+                if set(owned) != file_ids:
+                    raise MergeConflict()
+
+            # Pin source rows in place. Existing pins survive nested merges.
+            rows = await db.scalars(select(ChatMessage).where(ChatMessage.chat_id == chat_id))
+            for row in rows:
+                mid = row.id.removeprefix(f'{chat_id}-')
+                if mid in ancestry and not messages[mid].get('mergeRevision'):
+                    revision = str(uuid.uuid4())
+                    row.data = {**(row.data or {}), 'mergeRevision': revision}
+                    messages[mid]['mergeRevision'] = revision
+
+            mid = str(uuid.uuid4())
+            now = int(time.time())
+            turn = {
+                'id': mid,
+                'role': 'user',
+                'content': prompt,
+                'timestamp': now,
+                'parentId': heads[0],
+                'mergeParents': [{'id': head, 'revision': messages[head]['mergeRevision']} for head in heads],
+            }
+            db.add(ChatMessages._build_message(f'{chat_id}-{mid}', chat_id, owner, turn, now))
+            chat.current_message_id = mid
+            chat.updated_at = now
+            chat.meta = {**(chat.meta or {}), 'has_merges': True}
+            await db.flush()
+            return await self._with_history(chat, db)
+
     async def insert_chat_turn(self, chat_id, user, user_message, message_ids):
         from fastapi import HTTPException
 
@@ -1292,6 +1348,19 @@ class ChatTable:
                 raise HTTPException(409, 'Message already exists or has an invalid ID.')
             messages = await ChatMessages.get_messages_map_by_message_ids(chat_id, ids, db=db)
             history = {'messages': messages, 'currentId': chat.current_message_id}
+            # Legacy context construction follows only parentId. Fail closed until
+            # dispatch can assemble both branches and recheck transfer permissions.
+            if (chat.meta or {}).get('has_merges'):
+                graph = await ChatMessages.get_messages_map_by_chat_id(chat_id, db=db) or {}
+                if user_message.get('parent_id') and user_message['parent_id'] != user_message.get('parentId'):
+                    raise MergeConflict()
+                current = user_message_id if user_message_id in graph else user_message.get('parentId')
+                visited = set()
+                while current in graph:
+                    if current in visited or 'mergeParents' in graph[current]:
+                        raise HTTPException(409, 'Merged context is unavailable. Continue from a source branch.')
+                    visited.add(current)
+                    current = graph[current].get('parentId')
             # An empty reply may be prepared before the request.
             for mid in assistant_ids:
                 existing_reply = messages.get(mid)
@@ -1403,6 +1472,8 @@ class ChatTable:
                 updated_chat = ChatModel.model_validate(chat_item)
 
             return updated_chat
+        except MergeConflict:
+            raise
         except Exception:
             return None
 
@@ -1442,6 +1513,8 @@ class ChatTable:
                 updated_chat = ChatModel.model_validate(chat_item).model_copy(update={'chat': chat})
 
             return updated_chat
+        except MergeConflict:
+            raise
         except Exception:
             return None
 
