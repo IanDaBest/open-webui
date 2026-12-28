@@ -22,7 +22,7 @@
 	import { writable } from 'svelte/store';
 	import type { Writable } from 'svelte/store';
 
-	import { createPicker, getAuthToken } from '$lib/utils/google-drive-picker';
+	import { createPicker } from '$lib/utils/google-drive-picker';
 	import { pickAndDownloadFiles } from '$lib/utils/onedrive-file-picker';
 	import { KokoroWorker } from '$lib/workers/KokoroWorker';
 
@@ -2601,11 +2601,20 @@
 										uploadGoogleDriveHandler={async () => {
 											try {
 												const maxCount = $config?.file?.max_count ?? null;
+												if (maxCount !== null && files.length >= maxCount) {
+													toast.error(
+														$i18n.t(
+															'You can only chat with a maximum of {{maxCount}} file(s) at a time.',
+															{ maxCount }
+														)
+													);
+													return;
+												}
 												const filesData = await createPicker(
-													maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
+													maxCount !== null ? maxCount - files.length : undefined
 												);
 												if (filesData) {
-													await inputFilesHandler(filesData.files);
+													if (filesData.files.length) await inputFilesHandler(filesData.files);
 													for (const error of filesData.errors) {
 														toast.error(
 															$i18n.t('Error accessing Google Drive: {{error}}', { error })
