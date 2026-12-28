@@ -43,7 +43,14 @@ def test_vscode_chat(tmp_path):
             playwright.expect(page.get_by_text('Browser response.', exact=True)).to_be_visible(timeout=15000)
             chat_id = urlsplit(page.url).path.split('/')[-1]
             system = 'Use short sentences for the editor fixture.'
-            saved = page.request.post(f'/api/v1/chats/{chat_id}', data={'chat': {'params': {'system': system}}})
+            params = {
+                'system': system,
+                'temperature': 0,
+                'max_tokens': 120,
+                'stop': 'END, DONE',
+                'custom_params': {'seed': 42},
+            }
+            saved = page.request.post(f'/api/v1/chats/{chat_id}', data={'chat': {'params': params}})
             assert saved.ok
             with subprocess.Popen(
                 ['node', 'exercise.js', url, chat_id],
@@ -64,12 +71,11 @@ def test_vscode_chat(tmp_path):
                     if editor.poll() is None:
                         editor.kill()
             for prompt in ('Editor question', 'Stop here'):
-                [messages] = [
-                    body['messages']
-                    for body in received
-                    if body.get('stream') and body['messages'][-1]['content'] == prompt
-                ]
-                assert messages[0]['role'] == 'system' and system in messages[0]['content']
+                [call] = [body for body in received if body.get('stream') and body['messages'][-1]['content'] == prompt]
+                first = call['messages'][0]
+                assert first['role'] == 'system' and system in first['content']
+                assert call['temperature'] == 0 and call['max_tokens'] == 120
+                assert call['stop'] == ['END', 'DONE'] and call['seed'] == 42
             page.reload()
             playwright.expect(page).to_have_url(f'{url}/c/{chat_id}')
             for text in ['Editor response.', 'Partial response']:

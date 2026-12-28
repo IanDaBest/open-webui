@@ -131,6 +131,27 @@ function branch(history) {
 	return result.reverse();
 }
 
+function generationParams(saved) {
+	// Keep editor streaming and approval policy independent of saved browser controls.
+	const controls = new Set(['system', 'stream_response', 'tool_approval_mode', 'model_controls']);
+	const params = Object.fromEntries(
+		Object.entries(saved ?? {}).filter(([key, value]) => value !== null && !controls.has(key))
+	);
+	if (params.stop) {
+		const tokens = Array.isArray(params.stop)
+			? params.stop
+			: params.stop.split(',').map((s) => s.trim());
+		params.stop = tokens.filter(Boolean).map((token) => {
+			try {
+				return decodeURIComponent(JSON.parse(`"${token.replace(/"/g, '\\"')}"`));
+			} catch {
+				return token;
+			}
+		});
+	}
+	return params;
+}
+
 async function send(session, chatId, parent, model, text, append, stop) {
 	const path = pathFor(chatId);
 	const id = randomUUID();
@@ -175,6 +196,7 @@ async function send(session, chatId, parent, model, text, append, stop) {
 		const system = current.chat.params?.system;
 		const accepted = await request(session, '/api/chat/completions', {
 			chat_id: chatId,
+			params: generationParams(current.chat.params),
 			session_id: socket.id,
 			model,
 			stream: true,
