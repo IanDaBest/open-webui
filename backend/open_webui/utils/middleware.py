@@ -111,6 +111,7 @@ from open_webui.utils.filter import (
 from open_webui.utils.images.connections import get_requested_image_model
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.mcp.apps import MCPAppResult
+from open_webui.utils.mcp.client import MCPToolResultError
 from open_webui.utils.memory import (
     add_memory_context,
     get_memory_folder,
@@ -3086,6 +3087,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                                         raise RuntimeError('MCP tools unavailable for this turn. Do not retry.')
                                     try:
                                         return await client.call_tool(function_name, function_args=kwargs)
+                                    except MCPToolResultError:
+                                        # Keep the server's feedback available for a corrected call.
+                                        raise
                                     except Exception:
                                         unavailable_mcp_servers.add(client.server_name)
                                         # A timeout does not prove that the remote operation failed.

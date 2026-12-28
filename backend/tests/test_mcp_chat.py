@@ -15,6 +15,7 @@ import pytest
 import socketio
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
@@ -33,6 +34,8 @@ def services(key, calls):
     async def forecast(city: str) -> str:
         """Return the local forecast."""
         calls.append(city)
+        if city == 'Invalid':
+            raise ToolError('Choose a valid city')
         if city == 'Slow':
             await asyncio.sleep(4)
         return f'{city} is sunny'
@@ -52,7 +55,11 @@ def services(key, calls):
             return JSONResponse({'choices': [{'message': {'role': 'assistant', 'content': 'Fixture'}}]})
         tools = [tool['function']['name'] for tool in body.get('tools', []) if tool['type'] == 'function']
         results = [m['content'] for m in body['messages'] if m['role'] == 'tool']
-        if len(results) == 1 and 'Outcome unknown' in str(results):
+        if len(results) == 1 and 'Choose a valid city' in str(results):
+            function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Oslo'})}
+            delta = {'tool_calls': [{'index': 0, 'id': 'correct_weather', 'type': 'function', 'function': function}]}
+            reason = 'tool_calls'
+        elif len(results) == 1 and 'Outcome unknown' in str(results):
             # Even if the model tries again, do not replay an operation with an unknown outcome.
             function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Slow'})}
             delta = {'tool_calls': [{'index': 0, 'id': 'retry_weather', 'type': 'function', 'function': function}]}
@@ -64,6 +71,8 @@ def services(key, calls):
             reason = 'stop'
         elif 'weather_forecast' in tools and 'weather_hidden' not in tools:
             function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Oslo'})}
+            if body['messages'][-1]['content'] == 'Correct forecast':
+                function['arguments'] = json.dumps({'city': 'Invalid'})
             if body['messages'][-1]['content'] == 'Slow forecast':
                 function['arguments'] = json.dumps({'city': 'Slow'})
             if body['messages'][-1]['content'] == 'Use filtered tool':
@@ -205,6 +214,10 @@ def test_mcp_chat(workspace):
         _, denied_output = ask(owner, client, 'Use filtered tool')
         assert 'Requested tool unavailable' in denied_output, denied_output
         assert calls == ['Oslo']
+        chat, output = ask(owner, client, 'Correct forecast')
+        assert 'Choose a valid city' in output and 'Pack sunglasses' in output, output
+        assert not warning(owner, chat)
+        assert calls == ['Oslo', 'Invalid', 'Oslo']
 
 
 def test_delegated_access_and_revocation(workspace):
