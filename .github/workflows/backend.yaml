@@ -8,21 +8,27 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      sync_candidate:
+        required: true
+        type: string
   push:
     branches: [main, dev]
-    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml']
+    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
   pull_request:
     branches: [main, dev]
-    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml']
+    paths: ['backend/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
 
 concurrency:
-  group: backend-${{ github.ref }}
+  group: backend-${{ inputs.sync_candidate && 'sync' || 'direct' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   # ── Ruff format check across supported Python versions ───────────────────
   format-check:
     name: Ruff Format (${{ matrix.python-version }})
+    if: inputs.sync_candidate || github.base_ref != 'main' || !startsWith(github.head_ref, 'upstream-sync/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -31,6 +37,9 @@ jobs:
         python-version: ['3.11', '3.12']
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          ref: ${{ inputs.sync_candidate }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6.3.0
         with:
@@ -48,10 +57,14 @@ jobs:
   chat-compatibility:
     name: SQLite chat compatibility
     # Playwright 1.60 has no Chromium headless shell for Ubuntu 26.04.
+    if: inputs.sync_candidate || github.base_ref != 'main' || !startsWith(github.head_ref, 'upstream-sync/')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          ref: ${{ inputs.sync_candidate }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6.3.0
         with:
@@ -62,6 +75,9 @@ jobs:
 
       - name: Install test dependencies
         run: uv sync --locked --no-install-project
+
+      - name: Check upstream candidate and publication policy
+        run: .venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py
 
       - name: Check native MCP discovery and invocation
         run: .venv/bin/python -m pytest -q backend/tests/test_mcp_chat.py
@@ -98,10 +114,14 @@ jobs:
   # ── Dockerfile lock files match the requirements files ───────────────────
   lock-check:
     name: Requirements locks up to date
+    if: inputs.sync_candidate || github.base_ref != 'main' || !startsWith(github.head_ref, 'upstream-sync/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5.1.0
+        with:
+          ref: ${{ inputs.sync_candidate }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6.3.0
         with:
