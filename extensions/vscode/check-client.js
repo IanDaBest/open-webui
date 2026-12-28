@@ -33,3 +33,29 @@ test('read only the selected path and reject invalid or merged ancestry', () => 
 		assert.throws(() => branch(history));
 	}
 });
+
+const { generationParams, paused, canCancel } = require('./client');
+
+test('retain saved tool permissions and request Ask by default', () => {
+	for (const mode of ['ask', 'auto', 'full'])
+		assert.equal(generationParams({ tool_approval_mode: mode }).tool_approval_mode, mode);
+	assert.equal(generationParams().tool_approval_mode, 'ask');
+});
+
+test('recognize paused calls and avoid finalizing other unfinished turns', () => {
+	const reply = {
+		role: 'assistant',
+		done: false,
+		output: [{ type: 'function_call', status: 'pending' }]
+	};
+	const history = { currentId: 'reply', messages: { reply } };
+	assert.ok(paused(reply));
+	assert.ok(!paused({ ...reply, done: true }));
+	assert.ok(!paused({ ...reply, output: [] }));
+	assert.ok(canCancel(history, 'reply', ['ours'], []));
+	assert.ok(canCancel(history, 'reply', ['ours'], ['ours']));
+	assert.ok(!canCancel(history, 'reply', ['ours'], ['other']));
+	assert.ok(!canCancel({ ...history, currentId: 'other' }, 'reply', ['ours'], []));
+	history.messages.other = { ...reply };
+	assert.ok(!canCancel(history, 'reply', ['ours'], []));
+});

@@ -132,11 +132,12 @@ function branch(history) {
 }
 
 function generationParams(saved) {
-	// Keep editor streaming and approval policy independent of saved browser controls.
-	const controls = new Set(['system', 'stream_response', 'tool_approval_mode', 'model_controls']);
+	// Keep saved tool permissions. Omission can grant full access on the server.
+	const controls = new Set(['system', 'stream_response', 'model_controls']);
 	const params = Object.fromEntries(
 		Object.entries(saved ?? {}).filter(([key, value]) => value !== null && !controls.has(key))
 	);
+	params.tool_approval_mode ??= 'ask';
 	if (params.stop) {
 		const tokens = Array.isArray(params.stop)
 			? params.stop
@@ -150,6 +151,29 @@ function generationParams(saved) {
 		});
 	}
 	return params;
+}
+
+function paused(reply) {
+	return (
+		reply?.done === false &&
+		reply.output?.some(
+			(item) =>
+				item.type === 'function_call' &&
+				['pending', 'queued', 'requires_approval'].includes(item.status)
+		)
+	);
+}
+
+function canCancel(history, id, accepted, runs) {
+	if (runs.length) return runs.some((run) => accepted.includes(run));
+	// With no runs, the endpoint finalizes every unfinished assistant turn.
+	return (
+		history.currentId === id &&
+		paused(history.messages[id]) &&
+		!Object.entries(history.messages).some(
+			([key, m]) => key !== id && m.role === 'assistant' && m.done === false
+		)
+	);
 }
 
 async function send(session, chatId, parent, model, text, append, stop) {
@@ -213,15 +237,20 @@ async function send(session, chatId, parent, model, text, append, stop) {
 		// Saved history remains authoritative when events are missed. Never replay a POST.
 		let cancelled = false;
 		for (let attempt = 0; attempt < 600; attempt++) {
+			const { history } = (await load(session, chatId)).chat;
+			const reply = history.messages[id];
+			if (reply?.done) return reply;
 			if (stop.requested && !cancelled) {
 				const { run_ids } = await request(session, path + '/runs');
-				if (run_ids.some((run) => accepted.run_ids.includes(run))) {
+				if (canCancel(history, id, accepted.run_ids, run_ids)) {
 					await request(session, path + '/runs/cancel', {});
 					cancelled = true;
+					await delay(500);
+					continue;
 				}
 			}
-			const reply = (await load(session, chatId)).chat.history.messages[id];
-			if (reply?.done) return reply;
+			if (paused(reply))
+				throw new Error('Reply paused. Open this chat in the web app to respond or stop it.');
 			await delay(1000);
 		}
 		throw new Error('Stopped monitoring. Check the web app for active runs.');
@@ -230,4 +259,15 @@ async function send(session, chatId, parent, model, text, append, stop) {
 	}
 }
 
-module.exports = { workspace, signIn, list, load, branch, send, revoke };
+module.exports = {
+	workspace,
+	signIn,
+	list,
+	load,
+	branch,
+	send,
+	revoke,
+	generationParams,
+	paused,
+	canCancel
+};
