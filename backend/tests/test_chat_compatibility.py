@@ -436,3 +436,83 @@ def test_upgraded_chat_in_browser(chat_server, owner, tmp_path):
         expect(shared_page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
         expect(shared_page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
         browser.close()
+
+
+def test_merge_and_legacy_save(owner, reader):
+    path = f'{CHATS}/{read_json(owner.post(f"{CHATS}/new", json={"chat": BRANCHED}))["id"]}'
+    merge = {'parent_ids': ['alternate', 'first'], 'prompt': 'Compare the answers.'}
+    before = read_json(owner.get(path))['chat']['history']
+    assert reader.post(f'{path}/merge', json=merge).status_code == 404
+    for ids in [['first', 'first'], ['alternate', 'missing'], ['question', 'alternate']]:
+        assert owner.post(f'{path}/merge', json={**merge, 'parent_ids': ids}).status_code == 409
+    assert read_json(owner.get(path))['chat']['history'] == before
+
+    result = read_json(owner.post(f'{path}/merge', json=merge))['chat']['history']
+    assert read_json(owner.get(path))['chat']['history'] == result
+    messages = result['messages']
+    mid = result['currentId']
+    turn = messages[mid]
+    assert turn['role'] == 'user' and turn['content'] == merge['prompt']
+    assert turn['parentId'] == 'alternate'
+    assert messages['alternate']['childrenIds'] == [mid]
+    assert messages['first']['childrenIds'] == []
+    assert turn['mergeParents'] == [
+        {'id': head, 'revision': messages[head]['mergeRevision']} for head in merge['parent_ids']
+    ]
+    assert owner.post(f'{path}/merge', json=merge).status_code == 409
+    assert owner.post(f'{path}/messages/question', json={'content': 'Changed'}).status_code == 409
+    assert owner.delete(f'{path}/messages/first').status_code == 409
+    assert read_json(owner.get(path))['chat']['history'] == result
+
+    forged = json.loads(json.dumps(result))
+    forged['messages'][mid]['mergeParents'][1]['id'] = mid
+    assert owner.post(path, json={'chat': {'history': forged}}).status_code == 409
+    assert read_json(owner.get(path))['chat']['history'] == result
+
+    legacy = json.loads(json.dumps(result))
+    for item in legacy['messages'].values():
+        item.pop('mergeRevision', None)
+        item.pop('mergeParents', None)
+    saved = read_json(owner.post(path, json={'chat': {'history': legacy}}))
+    assert saved['chat']['history']['messages'][mid]['mergeParents'] == turn['mergeParents']
+    assert read_json(owner.get(path))['chat']['history']['messages'][mid]['mergeParents'] == turn['mergeParents']
+
+
+@pytest.mark.parametrize(
+    'change', [{'done': False}, {'parentId': None}, {'parentId': 'missing'}, {'files': [{'id': 'deleted'}]}]
+)
+def test_invalid_merge_rolls_back(owner, change):
+    source = chat('Invalid heads', 'first', ROOT, FIRST, {**ALTERNATE, **change})
+    path = f'{CHATS}/{read_json(owner.post(f"{CHATS}/new", json={"chat": source}))["id"]}'
+    before = read_json(owner.get(path))['chat']['history']
+    response = owner.post(f'{path}/merge', json={'parent_ids': ['first', 'alternate'], 'prompt': 'Compare'})
+    assert response.status_code == 409
+    assert read_json(owner.get(path))['chat']['history'] == before
+
+
+def test_merge_rejects_cyclic_ancestry(owner):
+    loop = message('loop', 'user', 'cycle', parent='question')
+    source = chat('Cycle', 'first', {**ROOT, 'parentId': 'loop'}, loop, FIRST, ALTERNATE)
+    created = read_json(owner.post(f'{CHATS}/new', json={'chat': source}))
+    path = f'{CHATS}/{created["id"]}'
+    before = read_json(owner.get(path))['chat']['history']
+    assert (
+        owner.post(f'{path}/merge', json={'parent_ids': ['first', 'alternate'], 'prompt': 'Compare'}).status_code == 409
+    )
+    assert read_json(owner.get(path))['chat']['history'] == before
+
+
+def test_concurrent_merge_uses_heads_once(owner):
+    from concurrent.futures import ThreadPoolExecutor
+
+    created = read_json(owner.post(f'{CHATS}/new', json={'chat': BRANCHED}))
+    path = f'{CHATS}/{created["id"]}'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [
+            pool.submit(owner.post, f'{path}/merge', json={'parent_ids': ['first', 'alternate'], 'prompt': 'Compare'})
+            for _ in range(2)
+        ]
+    assert sorted(request.result().status_code for request in requests) == [200, 409]
+    history = read_json(owner.get(path))['chat']['history']
+    assert len(history['messages']) == 4
+    assert history['messages'][history['currentId']]['parentId'] == 'first'

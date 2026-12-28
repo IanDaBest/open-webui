@@ -714,8 +714,8 @@ async def get_all_models_responses(request: Request, user: UserModel) -> list:
                 if tags:
                     model['tags'] = tags
 
-                if connection_type:
-                    model['connection_type'] = connection_type
+                model['connection_type'] = connection_type or 'unknown'
+                model.pop('local_fallback', None)
 
                 if provider:
                     model['provider'] = provider

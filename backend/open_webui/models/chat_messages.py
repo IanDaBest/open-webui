@@ -10,6 +10,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from open_webui.internal.db import Base, get_async_db_context
+from open_webui.models.chat_merges import MergeConflict
 from open_webui.utils.response import normalize_usage
 from open_webui.utils.session_records import has_pending_tool_approval, normalize_tool_output, recorded_timestamp
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -251,6 +252,24 @@ class ChatMessageTable:
     @staticmethod
     def _apply_message_data(message: ChatMessage, data: dict, now: int) -> None:
         """Overwrite only the columns the payload carries, keeping the message's author and creation time."""
+        saved = message.data or {}
+        data = dict(data)
+        for key in ('mergeParents', 'mergeRevision'):
+            if key in data and (key not in saved or data[key] != saved[key]):
+                raise MergeConflict()
+            if key in saved:
+                data[key] = saved[key]
+        # A legacy save may omit the links. It cannot move a merge or edit a pinned revision.
+        if 'mergeParents' in saved or 'mergeRevision' in saved:
+            for key in ('parentId', 'parent_id'):
+                if key in data and data[key] != message.parent_id:
+                    raise MergeConflict()
+            if data.get('role', message.role) != message.role:
+                raise MergeConflict()
+        if 'mergeRevision' in saved:
+            for key in ('content', 'output', 'files', 'done', 'error', 'sources', 'embeds'):
+                if key in data and data[key] != getattr(message, key):
+                    raise MergeConflict()
         replacement = ChatMessageTable._build_message(message.id, message.chat_id, message.user_id, data, now)
         kept = {'id', 'chat_id', 'user_id', 'created_at'}
         for column in ChatMessage.__table__.columns:
@@ -332,6 +351,8 @@ class ChatMessageTable:
             if message:
                 self._apply_message_data(message, data, now)
             else:
+                if 'mergeParents' in data or 'mergeRevision' in data:
+                    raise MergeConflict()
                 message = self._build_message(composite_id, chat_id, user_id, data, now)
                 if message.parent_id is None:
                     # Versions of the first message have no parent to order them, so their timestamps must differ.
@@ -352,6 +373,9 @@ class ChatMessageTable:
     def insert_messages(self, chat_id: str, messages: dict[str, dict], db: AsyncSession) -> None:
         """Add a new chat's messages in the caller's transaction."""
         now = int(time.time())
+        # An import/clone cannot transplant server-issued revision links across chats.
+        if any('mergeParents' in msg or 'mergeRevision' in msg for msg in messages.values()):
+            raise MergeConflict()
         rows = [
             self._build_message(f'{chat_id}-{message_id}', chat_id, message['user_id'], message, now)
             for message_id, message in messages.items()
@@ -634,10 +658,14 @@ class ChatMessageTable:
         if not message_ids:
             return True
         async with nullcontext(db) if db is not None else get_async_db_context() as session:
+            ids = {f'{chat_id}-{mid}' for mid in message_ids}
+            saved = await session.scalars(
+                select(ChatMessage.data).where(ChatMessage.chat_id == chat_id, ChatMessage.id.in_(ids))
+            )
+            if any('mergeRevision' in (data or {}) or 'mergeParents' in (data or {}) for data in saved):
+                raise MergeConflict()
             await session.execute(
-                delete(ChatMessage)
-                .where(ChatMessage.chat_id == chat_id)
-                .where(ChatMessage.id.in_({f'{chat_id}-{mid}' for mid in message_ids}))
+                delete(ChatMessage).where(ChatMessage.chat_id == chat_id).where(ChatMessage.id.in_(ids))
             )
             if db is None:
                 await session.commit()

@@ -413,6 +413,7 @@
 			searchPrefixes: [
 				'settings.admin.connections.openaiApi.',
 				'settings.admin.connections.ollamaApi.',
+				'settings.admin.connections.subscriptions.',
 				// $i18n.t('settings.admin.connections.manageOpenaiApiConnections.label')
 				// $i18n.t('settings.admin.connections.manageOllamaApiConnections.label')
 				'settings.admin.connections.manage',

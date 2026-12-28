@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { executionLabel } from '$lib/utils/chatModels';
 	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
 	export let onComment: (request: CommentsRequest) => void;
 	import { marked } from 'marked';
@@ -60,7 +61,9 @@
 	id="model-option-{index}"
 	role="option"
 	aria-selected={isSelected}
-	aria-label={$i18n.t('Select {{modelName}} model', { modelName: item.label })}
+	aria-label={$i18n.t('Select {{modelName}} model', {
+		modelName: item.label + ', ' + $i18n.t(executionLabel(item.model))
+	})}
 	aria-describedby={localizedDescription ? `model-description-${index}` : undefined}
 	class="focus-ring group/item relative flex h-8 w-full cursor-pointer select-none items-center rounded-xl px-2 text-start text-[0.8125rem] font-normal text-base-700 outline-hidden transition-colors duration-75 dark:text-base-100 {($settings?.highContrastMode ??
 	false)
@@ -129,6 +132,7 @@
 			</div>
 
 			<div class="flex shrink-0 items-center gap-1.5">
+				<span class="text-xs text-base-500">{$i18n.t(executionLabel(item.model))}</span>
 				{#if item.model.owned_by === 'ollama'}
 					{#if (item.model.ollama?.details?.parameter_size ?? '') !== ''}
 						<div class="flex items-center translate-y-[0.5px]">

@@ -2181,6 +2181,9 @@ async def load_messages_from_db(
         return None
 
     db_messages = get_message_list(messages_map, message_id)
+    # Resumes can bypass the new-turn writer. Never dispatch only the primary branch.
+    if any('mergeParents' in message for message in db_messages):
+        raise HTTPException(409, 'Merged context is unavailable. Continue from a source branch.')
     if not db_messages:
         return None
 

@@ -1,0 +1,91 @@
+name: Upstream candidate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: startsWith(github.head_ref, 'upstream-sync/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - &verify
+        name: Check current refs, integration parents and workflow tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=IanDaBest/open-webui
+          [[ "$GITHUB_REPOSITORY" == "$repo" ]]
+          [[ "$GITHUB_HEAD_REF" =~ ^upstream-sync/([0-9a-f]{40})$ ]]
+          upstream=${BASH_REMATCH[1]}
+          printf 'Base %s, upstream %s, candidate %s\n' "$BASE" "$upstream" "$HEAD" >> "$GITHUB_STEP_SUMMARY"
+
+          # No candidate checkout or candidate-supplied scripts in this job.
+          gh api "repos/$repo/pulls/$PR" | jq -e \
+            --arg repo "$repo" --arg branch "$GITHUB_HEAD_REF" --arg base "$BASE" --arg head "$HEAD" '
+              .state == "open" and .draft == false and
+              .head.repo.full_name == $repo and .head.ref == $branch and .head.sha == $head and
+              .base.repo.full_name == $repo and .base.ref == "main" and .base.sha == $base'
+          gh api "repos/$repo/git/commits/$HEAD" | jq -e \
+            --arg base "$BASE" --arg upstream "$upstream" '
+              [.parents[].sha] == [$base, $upstream]'
+          # Workflow differences require a separate owner decision.
+          workflow_tree() {
+            gh api "repos/$repo/contents/.github?ref=$1" |
+              jq -er '.[] | select(.name == "workflows" and .type == "dir") | .sha'
+          }
+          before=$(workflow_tree "$BASE")
+          after=$(workflow_tree "$HEAD")
+          [[ -n "$before" && "$before" == "$after" ]]
+          current_upstream=$(gh api repos/open-webui/open-webui/branches/main --jq .commit.sha)
+          current_base=$(gh api "repos/$repo/branches/main" --jq .commit.sha)
+          [[ "$upstream" == "$current_upstream" && "$BASE" == "$current_base" ]]
+
+  frontend:
+    needs: verify
+    uses: ./.github/workflows/frontend.yaml
+    with:
+      sync_candidate: ${{ github.event.pull_request.head.sha }}
+
+  backend:
+    needs: verify
+    uses: ./.github/workflows/backend.yaml
+    with:
+      sync_candidate: ${{ github.event.pull_request.head.sha }}
+
+  result:
+    name: Upstream candidate result
+    if: always() && startsWith(github.head_ref, 'upstream-sync/')
+    needs: [verify, frontend, backend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require complete successful validation
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          BACKEND: ${{ needs.backend.result }}
+        run: |
+          echo "Verification $VERIFY, frontend $FRONTEND, backend $BACKEND" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$VERIFY" == success && "$FRONTEND" == success && "$BACKEND" == success ]]
+      - *verify

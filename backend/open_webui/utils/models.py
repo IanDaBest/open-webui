@@ -66,6 +66,7 @@ async def fetch_ollama_models(request: Request, user: UserModel = None):
             'created': 0,
             'owned_by': 'ollama',
             'ollama': model,
+            'explicitly_local': model.get('explicitly_local', False),
             'loaded': 'expires_at' in model,
             'connection_type': model.get('connection_type', 'local'),
             'tags': model.get('tags', []),
@@ -272,6 +273,7 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                 'owned_by': owned_by,
                 'connection_type': connection_type,
                 'preset': True,
+                'explicitly_local': bool(base_model and base_model.get('explicitly_local')),
                 **({'pipe': pipe} if pipe is not None else {}),
                 **({'provider': base_model.get('provider')} if base_model and base_model.get('provider') else {}),
                 **({'loaded': base_model.get('loaded')} if base_model and base_model.get('loaded') is not None else {}),
@@ -488,8 +490,11 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
 
     log.debug('get_all_models() returned %s models', len(models))
 
+    active_ids = {model['id'] for model in models}
     models_dict = {}
     for model in models:
+        if model.get('preset') and (model.get('info') or {}).get('base_model_id') not in active_ids:
+            model['available'] = False
         model = model.copy()
         if model.get('ollama'):
             # Keep the moving expiry in the API response, outside the registry signature.

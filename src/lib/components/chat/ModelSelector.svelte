@@ -6,7 +6,7 @@
 
 	import { updateUserSettings } from '$lib/apis/users';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
-	import equal from 'fast-deep-equal';
+	import { modelUnavailable } from '$lib/utils/chatModels';
 	import { getChatContext } from '$lib/components/chat/context';
 	const { models } = getChatContext();
 
@@ -29,7 +29,7 @@
 	export const open = () => selector?.open();
 
 	const saveDefaultModel = async () => {
-		const hasEmptyModel = selectedModels.filter((it) => it === '');
+		const hasEmptyModel = selectedModels.filter((it) => !it || modelUnavailable($models ?? [], it));
 		if (hasEmptyModel.length) {
 			toast.error($i18n.t('Choose a model before saving...'));
 			return;
@@ -49,16 +49,6 @@
 		});
 		await updateUserSettings(localStorage.token, { ui: { pinnedModels: $settings.pinnedModels } });
 	};
-
-	$: if (selectedModels.length > 0 && ($models ?? []).length > 0) {
-		const _selectedModels = selectedModels.map((model) =>
-			model.startsWith('agent:') || ($models ?? []).map((m) => m.id).includes(model) ? model : ''
-		);
-
-		if (!equal(_selectedModels, selectedModels)) {
-			selectedModels = _selectedModels;
-		}
-	}
 
 	$: canCompare =
 		multipleEnabled &&

@@ -25,7 +25,7 @@ SESSIONS = '/api/v1/auths/sessions'
 
 
 @contextmanager
-def provider():
+def provider(received=None):
     release = threading.Event()
 
     class Model(BaseHTTPRequestHandler):
@@ -37,6 +37,8 @@ def provider():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if received is not None:
+                received.append(body)
             prompt = body['messages'][-1]['content']
             if prompt == 'Editor question':
                 prior = [message['content'] for message in body['messages'][:-1]]

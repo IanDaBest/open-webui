@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SubscriptionNotice from '$lib/components/SubscriptionNotice.svelte';
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount } from 'svelte';
 	const i18n = getContext<any>('i18n');
@@ -609,6 +610,8 @@
 						</div>
 
 						{#if !ollama}
+							<SubscriptionNotice />
+
 							<div class="flex flex-row justify-between items-center w-full mt-1">
 								<label
 									for="api-type-select"
