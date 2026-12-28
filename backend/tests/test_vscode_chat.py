@@ -18,7 +18,8 @@ def test_vscode_chat(tmp_path):
         playwright = pytest.importorskip('playwright.sync_api')
         if not (BACKEND.parent / 'build' / 'index.html').is_file():
             pytest.skip('Build the frontend first')
-    with provider() as api:
+    received = []
+    with provider(received) as api:
         env = server_env(tmp_path) | {
             'WEBUI_ADMIN_EMAIL': 'editor@example.test',
             'WEBUI_ADMIN_PASSWORD': secrets.token_urlsafe(24),
@@ -41,6 +42,9 @@ def test_vscode_chat(tmp_path):
             box.press('Enter')
             playwright.expect(page.get_by_text('Browser response.', exact=True)).to_be_visible(timeout=15000)
             chat_id = urlsplit(page.url).path.split('/')[-1]
+            system = 'Use short sentences for the editor fixture.'
+            saved = page.request.post(f'/api/v1/chats/{chat_id}', data={'chat': {'params': {'system': system}}})
+            assert saved.ok
             with subprocess.Popen(
                 ['node', 'exercise.js', url, chat_id],
                 cwd=BACKEND.parent / 'extensions/vscode',
@@ -59,6 +63,13 @@ def test_vscode_chat(tmp_path):
                 finally:
                     if editor.poll() is None:
                         editor.kill()
+            for prompt in ('Editor question', 'Stop here'):
+                [messages] = [
+                    body['messages']
+                    for body in received
+                    if body.get('stream') and body['messages'][-1]['content'] == prompt
+                ]
+                assert messages[0]['role'] == 'system' and system in messages[0]['content']
             page.reload()
             playwright.expect(page).to_have_url(f'{url}/c/{chat_id}')
             for text in ['Editor response.', 'Partial response']:

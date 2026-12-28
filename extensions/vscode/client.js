@@ -172,6 +172,7 @@ async function send(session, chatId, parent, model, text, append, stop) {
 			models: [model],
 			timestamp: Math.floor(Date.now() / 1000)
 		};
+		const system = current.chat.params?.system;
 		const accepted = await request(session, '/api/chat/completions', {
 			chat_id: chatId,
 			session_id: socket.id,
@@ -180,7 +181,10 @@ async function send(session, chatId, parent, model, text, append, stop) {
 			id,
 			user_message,
 			parent_id: parent,
-			messages: [{ role: 'user', content: text }]
+			messages: [
+				...(system ? [{ role: 'system', content: system }] : []),
+				{ role: 'user', content: text }
+			]
 		});
 		if (accepted.chat_id !== chatId || !accepted.run_ids?.length)
 			throw new Error('Check saved history before retrying.');
