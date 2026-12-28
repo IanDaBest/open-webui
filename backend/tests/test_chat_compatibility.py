@@ -181,9 +181,7 @@ def seed_legacy_database(path):
         )
 
 
-@pytest.fixture(scope='module')
-def chat_server(tmp_path_factory):
-    data_dir = tmp_path_factory.mktemp('chat-compatibility')
+def legacy_workspace(data_dir):
     database = data_dir / 'webui.db'
     env = server_env(data_dir)
     subprocess.run(
@@ -194,6 +192,13 @@ def chat_server(tmp_path_factory):
         timeout=60,
     )
     seed_legacy_database(database)
+    return env
+
+
+@pytest.fixture(scope='module')
+def chat_server(tmp_path_factory):
+    data_dir = tmp_path_factory.mktemp('chat-compatibility')
+    env = legacy_workspace(data_dir)
 
     with run_server(data_dir, env) as url:
         yield url
@@ -516,3 +521,110 @@ def test_concurrent_merge_uses_heads_once(owner):
     history = read_json(owner.get(path))['chat']['history']
     assert len(history['messages']) == 4
     assert history['messages'][history['currentId']]['parentId'] == 'first'
+
+
+def merge_graph(history):
+    # API responses may enrich user messages with author profiles that exports omit.
+    fields = ('id', 'role', 'content', 'parentId', 'childrenIds', 'mergeRevision', 'mergeParents', 'timestamp', 'files')
+    return history['currentId'], {
+        key: {field: item.get(field) for field in fields} for key, item in history['messages'].items()
+    }
+
+
+def test_migrated_merge_graph_after_restart(tmp_path):
+    # Isolate this database from browser import tests. Server-issued pins cannot be imported into another chat.
+    env = legacy_workspace(tmp_path)
+    path = f'{CHATS}/journey'
+    journey = chat(
+        'Day trip',
+        'rail-answer',
+        message('start', 'user', 'Suggest a day trip.', children=['city']),
+        message('city', 'assistant', 'From where?', 'start', ['rail', 'bike']),
+        message('rail', 'user', 'Paris by rail', 'city', ['rail-answer']),
+        message('rail-answer', 'assistant', 'Rouen', 'rail'),
+        message('bike', 'user', 'Paris by bike', 'city', ['bike-answer']),
+        message('bike-answer', 'assistant', 'Versailles', 'bike'),
+    )
+    with closing(sqlite3.connect(tmp_path / 'webui.db')) as db, db:
+        db.execute(
+            'INSERT INTO chat (id, user_id, title, chat, created_at, updated_at, archived, pinned, meta) '
+            "VALUES (?, ?, ?, ?, ?, ?, 0, 0, '{}')",
+            ('journey', OWNER, journey['title'], json.dumps(journey), TIMESTAMP, UPDATED_AT),
+        )
+
+    with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False) as owner:
+        sign_in(owner, OWNER_EMAIL, OWNER)
+        assert_chat(read_json(owner.get(path)), journey)
+        # Choose the second sibling first. Neither timestamps nor child order determines merge order.
+        heads = ['bike-answer', 'rail-answer']
+        prompt = 'Compare the travel times.'
+        merged = read_json(owner.post(f'{path}/merge', json={'parent_ids': heads, 'prompt': prompt}))
+        graph = merged['chat']['history']
+        mid = graph['currentId']
+        nodes = graph['messages']
+        originals = journey['history']['messages']
+        assert set(nodes) == set(originals) | {mid}
+        assert len({nodes[key]['mergeRevision'] for key in originals}) == len(originals)
+        for key, source in originals.items():
+            for field, value in source.items():
+                assert nodes[key].get(field) == ([mid] if key == heads[0] and field == 'childrenIds' else value)
+        assert nodes[mid]['parentId'] == heads[0]
+        assert nodes[mid]['content'] == prompt
+        assert nodes[mid]['mergeParents'] == [{'id': key, 'revision': nodes[key]['mergeRevision']} for key in heads]
+
+    with (
+        run_server(tmp_path, env) as url,
+        httpx.Client(base_url=url, trust_env=False) as owner,
+        httpx.Client(base_url=url, trust_env=False) as reader,
+    ):
+        sign_in(owner, OWNER_EMAIL, OWNER)
+        sign_in(reader, READER_EMAIL, READER)
+        reopened = read_json(owner.get(path))
+        assert reopened['chat']['history'] == graph
+        assert reopened['current_message_id'] == mid
+        archive = owner.get(f'{CHATS}/all').raise_for_status()
+        exported = next(row for row in map(json.loads, archive.iter_lines()) if row['id'] == 'journey')
+        assert merge_graph(exported['chat']['history']) == merge_graph(graph)
+        assert reader.get(path).status_code == 401
+        private_export = reader.get(f'{CHATS}/all').raise_for_status()
+        assert all(row['id'] != 'journey' for row in map(json.loads, private_export.iter_lines()))
+        for value in ['Rouen', 'Versailles', nodes[heads[1]]['mergeRevision']]:
+            assert value not in private_export.text
+
+        share = read_json(owner.post(f'{path}/share'))['share_id']
+        snapshot = f'{CHATS}/share/{share}'
+        access = f'{CHATS}/shared/journey/access/update'
+        assert reader.get(snapshot).status_code == 401
+        grants = [{'principal_type': 'user', 'principal_id': READER, 'permission': 'read'}]
+        read_json(owner.post(access, json={'access_grants': grants}))
+        shared = read_json(reader.get(snapshot))
+        assert shared['write_access'] is False
+        assert merge_graph(shared['chat']['history']) == merge_graph(graph)
+        read_json(owner.post(access, json={'access_grants': []}))
+        denied = reader.get(snapshot)
+        assert denied.status_code in (401, 403, 404)
+        assert 'Rouen' not in denied.text and 'Versailles' not in denied.text
+        assert read_json(owner.get(path))['chat']['history'] == graph
+
+
+def test_secondary_branch_cannot_grant_access_to_another_owners_file(owner, reader):
+    upload = read_json(
+        owner.post('/api/v1/files/?process=false', files={'file': ('private.txt', b'Private source', 'text/plain')})
+    )
+    attachment = {'type': 'file', 'id': upload['id'], 'name': 'private.txt'}
+    data = chat(
+        'Restricted source',
+        'first',
+        {**ROOT, 'childrenIds': ['first', 'alternate']},
+        FIRST,
+        {**ALTERNATE, 'files': [attachment]},
+    )
+    record = read_json(reader.post(f'{CHATS}/new', json={'chat': data}))
+    path = f'{CHATS}/{record["id"]}'
+    before = read_json(reader.get(path))['chat']['history']
+    assert before['messages']['alternate']['files'] == [attachment]
+    response = reader.post(f'{path}/merge', json={'parent_ids': ['first', 'alternate'], 'prompt': 'Compare'})
+    assert response.status_code == 409
+    assert upload['id'] not in response.text and 'Private source' not in response.text
+    assert read_json(reader.get(path))['chat']['history'] == before
+    assert reader.get(f'/api/v1/files/{upload["id"]}/content').status_code == 404
