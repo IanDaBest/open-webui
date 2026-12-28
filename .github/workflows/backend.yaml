@@ -79,9 +79,6 @@ jobs:
       - name: Check upstream candidate and publication policy
         run: .venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py
 
-      - name: Check native MCP discovery and invocation
-        run: .venv/bin/python -m pytest -q backend/tests/test_mcp_chat.py
-
       - name: Install Chromium
         run: |
           uv pip install playwright==1.60.0
@@ -97,6 +94,11 @@ jobs:
         env:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
+
+      - name: Check MCP discovery, invocation and reconnect warnings
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+        run: .venv/bin/python -m pytest -q backend/tests/test_mcp_chat.py
 
       - name: Check report privacy, deduplication and delivery with mocked GitHub
         run: .venv/bin/python -m pytest -q backend/tests/test_issue_reports.py

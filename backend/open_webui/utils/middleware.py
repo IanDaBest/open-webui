@@ -2350,6 +2350,28 @@ def sanitize_tool_pairs(messages: list[dict]) -> list[dict]:
     return sanitized
 
 
+async def report_mcp_unavailable(event_emitter, server_id, *, during_call=False):
+    if not event_emitter:
+        return
+    # Use only the requested identifier. Do not disclose whether a denied server exists.
+    reason = (
+        'The call failed or timed out. Check whether it completed before retrying.'
+        if during_call
+        else 'Check the host and your access, then select the server and send again.'
+    )
+    await event_emitter(
+        {
+            'type': 'status',
+            'data': {
+                'action': 'mcp_unavailable',
+                'description': f'MCP tools unavailable for "{server_id}" on this turn. {reason}',
+                'error': True,
+                'done': True,
+            },
+        }
+    )
+
+
 async def process_chat_payload(request, form_data, user, metadata, model):
     # Ensure chat_id is always a string — external API clients may omit it.
     if not isinstance(metadata.get('chat_id'), str):
@@ -2995,6 +3017,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
         mcp_clients = {}
         mcp_tools_dict = {}
+        unavailable_mcp_servers = set()
 
         if tool_ids:
             server_ids = list(
@@ -3043,6 +3066,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                         if isinstance(result, BaseException):
                             raise result
                         if result is None:
+                            await report_mcp_unavailable(event_emitter, server_id)
                             continue
 
                         client, tool_specs = result
@@ -3058,10 +3082,19 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
                             async def make_tool_function(client, function_name):
                                 async def tool_function(**kwargs):
-                                    return await client.call_tool(
-                                        function_name,
-                                        function_args=kwargs,
-                                    )
+                                    if client.server_name in unavailable_mcp_servers:
+                                        raise RuntimeError('MCP tools unavailable for this turn. Do not retry.')
+                                    try:
+                                        return await client.call_tool(function_name, function_args=kwargs)
+                                    except Exception:
+                                        unavailable_mcp_servers.add(client.server_name)
+                                        # A timeout does not prove that the remote operation failed.
+                                        await report_mcp_unavailable(
+                                            event_emitter, client.server_name, during_call=True
+                                        )
+                                        raise RuntimeError(
+                                            'MCP call failed or timed out. Outcome unknown. Do not retry automatically.'
+                                        ) from None
 
                                 return tool_function
 
@@ -3079,19 +3112,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                                 'client': client,
                             }
                     except Exception:
-                        log.exception("Failed to connect to MCP server '%s'", server_id)
-                        if event_emitter:
-                            await event_emitter(
-                                {
-                                    'type': 'status',
-                                    'data': {
-                                        'action': 'tool_connection',
-                                        'description': f"Failed to connect to MCP server '{server_id}'",
-                                        'error': True,
-                                        'done': True,
-                                    },
-                                }
-                            )
+                        await report_mcp_unavailable(event_emitter, server_id)
                         continue
 
             if resolved_tool_ids:
