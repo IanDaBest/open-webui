@@ -1,471 +1,239 @@
-import type { PopupRequest, PublicClientApplication } from '@azure/msal-browser';
 import { v4 as uuidv4 } from 'uuid';
 
-class OneDriveConfig {
-	private static instance: OneDriveConfig;
-	private clientIdPersonal: string = '';
-	private clientIdBusiness: string = '';
-	private sharepointUrl: string = '';
-	private sharepointTenantId: string = '';
-	private msalInstance: PublicClientApplication | null = null;
-	private currentAuthorityType: 'personal' | 'organizations' = 'personal';
-
-	private constructor() {}
-
-	public static getInstance(): OneDriveConfig {
-		if (!OneDriveConfig.instance) {
-			OneDriveConfig.instance = new OneDriveConfig();
-		}
-		return OneDriveConfig.instance;
-	}
-
-	public async initialize(authorityType?: 'personal' | 'organizations'): Promise<void> {
-		if (authorityType && this.currentAuthorityType !== authorityType) {
-			this.currentAuthorityType = authorityType;
-			this.msalInstance = null;
-		}
-		await this.getCredentials();
-	}
-
-	public async ensureInitialized(authorityType?: 'personal' | 'organizations'): Promise<void> {
-		await this.initialize(authorityType);
-	}
-
-	private async getCredentials(): Promise<void> {
-		const response = await fetch('/api/config', {
-			headers: {
-				'Content-Type': 'application/json'
-			},
-			credentials: 'include'
-		});
-
-		if (!response.ok) {
-			throw new Error('Failed to fetch OneDrive credentials');
-		}
-
-		const config = await response.json();
-
-		this.clientIdPersonal = config.onedrive?.client_id_personal;
-		this.clientIdBusiness = config.onedrive?.client_id_business;
-		this.sharepointUrl = config.onedrive?.sharepoint_url;
-		this.sharepointTenantId = config.onedrive?.sharepoint_tenant_id;
-
-		if (!this.clientIdPersonal && !this.clientIdBusiness) {
-			throw new Error('OneDrive personal or business client ID not configured');
-		}
-	}
-
-	public async getMsalInstance(
-		authorityType?: 'personal' | 'organizations'
-	): Promise<PublicClientApplication> {
-		await this.ensureInitialized(authorityType);
-
-		if (!this.msalInstance) {
-			const authorityEndpoint =
-				this.currentAuthorityType === 'organizations'
-					? this.sharepointTenantId || 'common'
-					: 'consumers';
-
-			const clientId =
-				this.currentAuthorityType === 'organizations'
-					? this.clientIdBusiness
-					: this.clientIdPersonal;
-
-			if (!clientId) {
-				throw new Error('OneDrive client ID not configured');
-			}
-
-			const msalParams = {
-				auth: {
-					authority: `https://login.microsoftonline.com/${authorityEndpoint}`,
-					clientId: clientId,
-					redirectUri: window.location.origin
-				}
-			};
-
-			const { PublicClientApplication } = await import('@azure/msal-browser');
-			this.msalInstance = new PublicClientApplication(msalParams);
-			if (this.msalInstance.initialize) {
-				await this.msalInstance.initialize();
-			}
-		}
-
-		return this.msalInstance;
-	}
-
-	public getAuthorityType(): 'personal' | 'organizations' {
-		return this.currentAuthorityType;
-	}
-
-	public getSharepointUrl(): string {
-		return this.sharepointUrl;
-	}
-
-	public getSharepointTenantId(): string {
-		return this.sharepointTenantId;
-	}
-
-	public getBaseUrl(): string {
-		if (this.currentAuthorityType === 'organizations') {
-			if (!this.sharepointUrl || this.sharepointUrl === '') {
-				throw new Error('Sharepoint URL not configured');
-			}
-
-			let sharePointBaseUrl = this.sharepointUrl.replace(/^https?:\/\//, '');
-			sharePointBaseUrl = sharePointBaseUrl.replace(/\/$/, '');
-
-			return `https://${sharePointBaseUrl}`;
-		} else {
-			return 'https://onedrive.live.com/picker';
-		}
-	}
-}
-
-// Retrieve OneDrive access token
-async function getToken(
-	resource?: string,
-	authorityType?: 'personal' | 'organizations'
-): Promise<string> {
-	const config = OneDriveConfig.getInstance();
-	await config.ensureInitialized(authorityType);
-
-	const currentAuthorityType = config.getAuthorityType();
-
-	const scopes =
-		currentAuthorityType === 'organizations'
-			? [`${resource || config.getBaseUrl()}/.default`]
-			: ['OneDrive.ReadWrite'];
-
-	const authParams: PopupRequest = { scopes };
-	let accessToken = '';
-
-	try {
-		const msalInstance = await config.getMsalInstance(authorityType);
-		const resp = await msalInstance.acquireTokenSilent(authParams);
-		accessToken = resp.accessToken;
-	} catch {
-		const msalInstance = await config.getMsalInstance(authorityType);
-		try {
-			const resp = await msalInstance.loginPopup(authParams);
-			msalInstance.setActiveAccount(resp.account);
-			if (resp.idToken) {
-				const resp2 = await msalInstance.acquireTokenSilent(authParams);
-				accessToken = resp2.accessToken;
-			}
-		} catch (popupError) {
-			throw new Error(
-				'Failed to login: ' +
-					(popupError instanceof Error ? popupError.message : String(popupError))
-			);
-		}
-	}
-
-	if (!accessToken) {
-		throw new Error('Failed to acquire access token');
-	}
-
-	return accessToken;
-}
-
-interface PickerParams {
-	sdk: string;
-	entry: {
-		oneDrive: Record<string, unknown>;
-	};
-	authentication: Record<string, unknown>;
-	messaging: {
-		origin: string;
-		channelId: string;
-	};
-	search: {
-		enabled: boolean;
-	};
-	selection: {
-		mode: string;
-		enablePersistence: boolean;
-		maximumCount?: number;
-	};
-	typesAndSources: {
-		mode: string;
-		pivots: Record<string, boolean>;
-	};
-}
-
-interface PickerResult {
-	command?: string;
-	items?: OneDriveFileInfo[];
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	[key: string]: any;
-}
-
-// Get picker parameters based on account type
-function getPickerParams(maxCount?: number): PickerParams {
-	const channelId = uuidv4();
-	const config = OneDriveConfig.getInstance();
-
-	const params: PickerParams = {
-		sdk: '8.0',
-		entry: {
-			oneDrive: {}
-		},
-		authentication: {},
-		messaging: {
-			origin: window?.location?.origin || '',
-			channelId
-		},
-		search: {
-			enabled: true
-		},
-		selection: {
-			mode: 'multiple',
-			enablePersistence: true,
-			maximumCount: maxCount
-		},
-		typesAndSources: {
-			mode: 'files',
-			pivots: {
-				oneDrive: true,
-				recent: true,
-				myOrganization: config.getAuthorityType() === 'organizations'
-			}
-		}
-	};
-
-	// For personal accounts, set files object in oneDrive
-	if (config.getAuthorityType() !== 'organizations') {
-		params.entry.oneDrive = { files: {} };
-	}
-
-	return params;
-}
+type Account = 'personal' | 'organizations';
 
 interface OneDriveFileInfo {
 	id: string;
 	name: string;
-	parentReference: {
-		driveId: string;
-	};
+	parentReference: { driveId: string };
 	'@sharePoint.endpoint': string;
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	[key: string]: any;
 }
 
-// Download file from OneDrive
-async function downloadOneDriveFile(
-	fileInfo: OneDriveFileInfo,
-	accessToken: string
-): Promise<Blob> {
-	// The endpoint URL is provided in the file info
-	const fileInfoUrl = `${fileInfo['@sharePoint.endpoint']}/drives/${fileInfo.parentReference.driveId}/items/${fileInfo.id}`;
+async function configure(account: Account) {
+	const response = await fetch('/api/config', { credentials: 'include' });
+	if (!response.ok) throw new Error('Unable to load OneDrive settings.');
+	const { onedrive } = await response.json();
+	const personal = account === 'personal';
+	const clientId = personal ? onedrive?.client_id_personal : onedrive?.client_id_business;
+	if (!clientId) throw new Error('OneDrive is not configured for this account type.');
 
-	const response = await fetch(fileInfoUrl, {
-		headers: {
-			Authorization: `Bearer ${accessToken}`
-		}
+	if (!personal && !onedrive.sharepoint_url)
+		throw new Error('Configure the SharePoint URL before selecting files.');
+	const base = personal
+		? new URL('https://onedrive.live.com/picker')
+		: new URL('https://' + (onedrive.sharepoint_url || '').replace(/^https?:\/\//, ''));
+	if (base.username || base.password || base.search || base.hash) {
+		throw new Error('Check the configured SharePoint URL.');
+	}
+	const tenant = personal ? 'consumers' : onedrive.sharepoint_tenant_id || 'organizations';
+	const { PublicClientApplication } = await import('@azure/msal-browser');
+	const msal = new PublicClientApplication({
+		auth: {
+			authority: `https://login.microsoftonline.com/${tenant}`,
+			clientId,
+			redirectUri: window.location.origin
+		},
+		cache: { cacheLocation: 'memoryStorage' }
 	});
+	await msal.initialize();
 
-	if (!response.ok) {
-		throw new Error(`Failed to fetch file information: ${response.status} ${response.statusText}`);
-	}
+	// Limit delegated reads to this picker session. Never inherit another workspace user's account.
+	const scopes = personal ? ['OneDrive.ReadOnly'] : [`${base.origin}/MyFiles.Read`];
+	const login = await msal.loginPopup({ scopes, prompt: 'select_account' }).catch(() => {
+		throw new Error('OneDrive sign-in did not finish. Allow pop-ups and approve read access.');
+	});
+	if (!login.account || !login.accessToken)
+		throw new Error('Authorize OneDrive read access and try again.');
 
-	const fileData = await response.json();
-	const downloadUrl = fileData['@content.downloadUrl'];
-
-	if (!downloadUrl) {
-		throw new Error('Download URL not found in file data');
-	}
-
-	const downloadResponse = await fetch(downloadUrl);
-
-	if (!downloadResponse.ok) {
-		throw new Error(
-			`Failed to download file: ${downloadResponse.status} ${downloadResponse.statusText}`
-		);
-	}
-
-	return await downloadResponse.blob();
+	const token = async () => {
+		const result = await msal.acquireTokenSilent({ account: login.account, scopes }).catch(() => {
+			throw new Error('OneDrive access expired. Select the file again to sign in.');
+		});
+		if (!result.accessToken) throw new Error('OneDrive read access is required.');
+		return result.accessToken;
+	};
+	return { personal, base, initialToken: login.accessToken, token };
 }
 
-// Open OneDrive file picker and return selected file metadata
-export async function openOneDrivePicker(
-	authorityType?: 'personal' | 'organizations',
-	maxCount?: number
-): Promise<PickerResult | null> {
-	if (typeof window === 'undefined') {
-		throw new Error('Not in browser environment');
-	}
+type Session = Awaited<ReturnType<typeof configure>>;
 
-	// Initialize OneDrive config with the specified authority type
-	const config = OneDriveConfig.getInstance();
-	await config.initialize(authorityType);
+async function download(item: OneDriveFileInfo, session: Session) {
+	const driveId = item?.parentReference?.driveId;
+	const endpoint = item?.['@sharePoint.endpoint'];
+	if (!item?.name || !item.id || !driveId || !endpoint) {
+		throw new Error('Missing OneDrive file details. Select a file and try again.');
+	}
+	const api = new URL(endpoint);
+	const origin = session.personal ? 'https://api.onedrive.com' : session.base.origin;
+	if (api.origin !== origin || api.username || api.password || api.search || api.hash) {
+		throw new Error('Select a file from the connected OneDrive site.');
+	}
+	const path = `drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(item.id)}`;
+	const response = await fetch(`${api.href.replace(/\/$/, '')}/${path}`, {
+		headers: { Authorization: `Bearer ${await session.token()}` },
+		redirect: 'error'
+	});
+	if (response.status === 401) throw new Error('OneDrive access expired. Sign in again.');
+	if (response.status === 403 || response.status === 404) {
+		throw new Error('File unavailable. Check the Microsoft account and file permissions.');
+	}
+	if (!response.ok) throw new Error(`OneDrive file lookup failed (${response.status}).`);
+	const metadata = await response.json();
+	const url = metadata['@content.downloadUrl'] ?? metadata['@microsoft.graph.downloadUrl'];
+	if (metadata.folder || !url || new URL(url).protocol !== 'https:') {
+		throw new Error('Choose a downloadable OneDrive file.');
+	}
+	// This short-lived URL is already authorized. Never forward the picker token or cookies.
+	const content = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+	if (!content.ok) throw new Error('Download failed. Check file access and select it again.');
+	const blob = await content.blob();
+	return new File([blob], item.name, { type: blob.type || 'application/octet-stream' });
+}
+
+function selectFiles(session: Session, maxCount?: number): Promise<OneDriveFileInfo[] | null> {
+	const channelId = uuidv4();
+	const params = {
+		sdk: '8.0',
+		entry: { oneDrive: session.personal ? { files: {} } : {} },
+		authentication: {},
+		messaging: { origin: window.location.origin, channelId },
+		search: { enabled: true },
+		selection: { mode: 'multiple', maximumCount: maxCount },
+		typesAndSources: {
+			mode: 'files',
+			pivots: { oneDrive: true, recent: true, myOrganization: !session.personal }
+		},
+		commands: { upload: { enabled: false }, createFolder: { enabled: false } }
+	};
+	const url = new URL(session.base);
+	if (!session.personal)
+		url.pathname = url.pathname.replace(/\/$/, '') + '/_layouts/15/FilePicker.aspx';
+	url.searchParams.set('filePicker', JSON.stringify(params));
+	const popup = window.open('', '_blank', 'width=800,height=600');
+	if (!popup) throw new Error('Allow pop-ups to open the OneDrive picker.');
 
 	return new Promise((resolve, reject) => {
-		let pickerWindow: Window | null = null;
-		let channelPort: MessagePort | null = null;
-		const params = getPickerParams(maxCount);
-		const baseUrl = config.getBaseUrl();
+		let port: MessagePort | undefined;
+		const startup = window.setTimeout(() => {
+			finish(
+				null,
+				new Error('OneDrive did not open. Check your account and picker settings, then try again.')
+			);
+		}, 60000);
+		const closed = window.setInterval(() => {
+			if (popup.closed) finish(null);
+		}, 500);
 
-		const handleWindowMessage = (event: MessageEvent) => {
-			if (event.source !== pickerWindow) return;
-			const message = event.data;
-			if (message?.type === 'initialize' && message?.channelId === params.messaging.channelId) {
-				channelPort = event.ports?.[0];
-				if (!channelPort) return;
-				channelPort.addEventListener('message', handlePortMessage);
-				channelPort.start();
-				channelPort.postMessage({ type: 'activate' });
-			}
-		};
+		function finish(items: OneDriveFileInfo[] | null, error?: Error) {
+			window.clearTimeout(startup);
+			window.clearInterval(closed);
+			window.removeEventListener('message', initialize);
+			port?.close();
+			popup?.close();
+			if (error) reject(error);
+			else resolve(items);
+		}
 
-		const handlePortMessage = async (portEvent: MessageEvent) => {
-			const portData = portEvent.data;
-			switch (portData.type) {
-				case 'notification':
-					break;
-				case 'command': {
-					channelPort?.postMessage({ type: 'acknowledge', id: portData.id });
-					const command = portData.data;
-					switch (command.command) {
-						case 'authenticate': {
-							try {
-								// Pass the resource from the command for org accounts
-								const resource =
-									config.getAuthorityType() === 'organizations' ? command.resource : undefined;
-								const newToken = await getToken(resource, authorityType);
-								if (newToken) {
-									channelPort?.postMessage({
-										type: 'result',
-										id: portData.id,
-										data: { result: 'token', token: newToken }
-									});
-								} else {
-									throw new Error('Could not retrieve auth token');
-								}
-							} catch {
-								channelPort?.postMessage({
-									type: 'result',
-									id: portData.id,
-									data: {
-										result: 'error',
-										error: { code: 'tokenError', message: 'Failed to get token' }
-									}
-								});
-							}
-							break;
+		async function handleCommand({ data }: MessageEvent) {
+			if (data?.type !== 'command') return;
+			const { id, data: command } = data;
+			port?.postMessage({ type: 'acknowledge', id });
+			const reply = (data: object) => port?.postMessage({ type: 'result', id, data });
+			switch (command?.command) {
+				case 'authenticate':
+					try {
+						if (
+							!session.personal &&
+							command.resource &&
+							new URL(command.resource).origin !== url.origin
+						) {
+							throw new Error('Choose a file from the configured SharePoint site.');
 						}
-						case 'close': {
-							cleanup();
-							resolve(null);
-							break;
-						}
-						case 'pick': {
-							channelPort?.postMessage({
-								type: 'result',
-								id: portData.id,
-								data: { result: 'success' }
-							});
-							cleanup();
-							resolve(command);
-							break;
-						}
-						default: {
-							channelPort?.postMessage({
-								result: 'error',
-								error: { code: 'unsupportedCommand', message: command.command },
-								isExpected: true
-							});
-							break;
-						}
+						reply({ result: 'token', token: await session.token() });
+					} catch (error) {
+						reply({
+							result: 'error',
+							error: { code: 'tokenError', message: 'Authorization failed' }
+						});
+						finish(
+							null,
+							error instanceof Error ? error : new Error('OneDrive authorization failed.')
+						);
 					}
 					break;
-				}
-			}
-		};
-
-		function cleanup() {
-			window.removeEventListener('message', handleWindowMessage);
-			if (channelPort) {
-				channelPort.removeEventListener('message', handlePortMessage);
-			}
-			if (pickerWindow) {
-				pickerWindow.close();
-				pickerWindow = null;
+				case 'close':
+					finish(null);
+					break;
+				case 'pick':
+					if (
+						!Array.isArray(command.items) ||
+						!command.items.length ||
+						(maxCount !== undefined && command.items.length > maxCount)
+					) {
+						finish(
+							null,
+							new Error('Invalid OneDrive selection. Check the number of files and try again.')
+						);
+						return;
+					}
+					reply({ result: 'success' });
+					finish(command.items);
+					break;
+				default:
+					reply({ result: 'error', error: { code: 'unsupportedCommand' } });
 			}
 		}
 
-		const initializePicker = async () => {
-			try {
-				const authToken = await getToken(undefined, authorityType);
-				if (!authToken) {
-					return reject(new Error('Failed to acquire access token'));
-				}
+		function initialize(event: MessageEvent) {
+			if (
+				event.source !== popup ||
+				event.origin !== url.origin ||
+				event.data?.type !== 'initialize' ||
+				event.data.channelId !== channelId ||
+				!event.ports[0]
+			)
+				return;
+			port?.close();
+			window.clearTimeout(startup);
+			port = event.ports[0];
+			port.onmessage = handleCommand;
+			port.postMessage({ type: 'activate' });
+		}
 
-				pickerWindow = window.open('', 'OneDrivePicker', 'width=800,height=600');
-				if (!pickerWindow) {
-					return reject(new Error('Failed to open OneDrive picker window'));
-				}
-
-				const queryString = new URLSearchParams({
-					filePicker: JSON.stringify(params)
-				});
-
-				let url = '';
-				if (config.getAuthorityType() === 'organizations') {
-					url = baseUrl + `/_layouts/15/FilePicker.aspx?${queryString}`;
-				} else {
-					url = baseUrl + `?${queryString}`;
-				}
-
-				const form = pickerWindow.document.createElement('form');
-				form.setAttribute('action', url);
-				form.setAttribute('method', 'POST');
-				const input = pickerWindow.document.createElement('input');
-				input.setAttribute('type', 'hidden');
-				input.setAttribute('name', 'access_token');
-				input.setAttribute('value', authToken);
-				form.appendChild(input);
-
-				pickerWindow.document.body.appendChild(form);
-				form.submit();
-
-				window.addEventListener('message', handleWindowMessage);
-			} catch (err) {
-				if (pickerWindow) {
-					pickerWindow.close();
-				}
-				reject(err);
-			}
-		};
-
-		initializePicker();
+		try {
+			window.addEventListener('message', initialize);
+			const form = popup.document.createElement('form');
+			form.action = url.href;
+			form.method = 'POST';
+			const input = popup.document.createElement('input');
+			input.type = 'hidden';
+			input.name = 'access_token';
+			input.value = session.initialToken;
+			form.appendChild(input);
+			popup.document.body.appendChild(form);
+			form.submit();
+		} catch {
+			finish(null, new Error('Could not start the OneDrive picker. Allow pop-ups and try again.'));
+		}
 	});
 }
 
-// Pick and download files from OneDrive
-export async function pickAndDownloadFiles(
-	authorityType?: 'personal' | 'organizations',
-	maxCount?: number
-): Promise<{ files: File[]; errors: string[] } | null> {
-	const pickerResult = await openOneDrivePicker(authorityType, maxCount);
-
-	if (!pickerResult || !pickerResult.items || pickerResult.items.length === 0) {
-		return null;
-	}
-
-	const accessToken = await getToken(undefined, authorityType);
+export async function pickAndDownloadFiles(account: Account = 'personal', maxCount?: number) {
+	if (maxCount !== undefined && maxCount <= 0)
+		throw new Error('Remove an attachment before adding more files.');
+	const session = await configure(account);
+	const items = await selectFiles(session, maxCount);
+	if (!items) return null;
 	const files: File[] = [];
 	const errors: string[] = [];
-
-	for (const item of pickerResult.items) {
+	for (const item of items) {
 		try {
-			const blob = await downloadOneDriveFile(item, accessToken);
-			files.push(new File([blob], item.name, { type: blob.type || 'application/octet-stream' }));
+			files.push(await download(item, session));
 		} catch (error) {
-			errors.push(`${item.name}: ${error instanceof Error ? error.message : error}`);
+			errors.push(
+				`${item?.name ?? 'File'}: ${error instanceof Error ? error.message : 'OneDrive download failed.'}`
+			);
 		}
 	}
-
 	return { files, errors };
 }
-
-export { downloadOneDriveFile };

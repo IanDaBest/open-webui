@@ -2637,10 +2637,10 @@
 												const maxCount = $config?.file?.max_count ?? null;
 												const filesData = await pickAndDownloadFiles(
 													authorityType,
-													maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
+													maxCount !== null ? maxCount - files.length : undefined
 												);
 												if (filesData) {
-													await inputFilesHandler(filesData.files);
+													if (filesData.files.length) await inputFilesHandler(filesData.files);
 													for (const error of filesData.errors) {
 														toast.error($i18n.t('Error accessing OneDrive: {{error}}', { error }));
 													}
