@@ -440,6 +440,49 @@ def test_upgraded_chat_in_browser(chat_server, owner, tmp_path):
         expect(shared_page).to_have_url(f'{chat_server}{link.get_attribute("href")}')
         expect(shared_page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
         expect(shared_page.get_by_text(FIRST['content'], exact=True)).to_have_count(0)
+        # Use a fresh graph so the export and migration fixtures stay editable.
+        chat_id = read_json(owner.post(f'{CHATS}/new', json={'chat': BRANCHED}))['id']
+        page.goto(f'{chat_server}/c/{chat_id}')
+        page.get_by_role('button', name='Previous message').click()
+        expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+        page.get_by_role('button', name='Merge branches', exact=True).click()
+        page.get_by_label('Second branch').select_option('first')
+        page.get_by_label('Merge prompt').fill('Compare the moons.')
+        page.route(f'**/chats/{chat_id}/merge', lambda route: route.fulfill(status=409), times=1)
+        page.get_by_role('button', name='Save merge').click()
+        dialog = page.get_by_role('dialog', name='Merge branches')
+        expect(dialog.get_by_role('alert')).to_contain_text('Reload the chat')
+        dialog.get_by_role('button', name='Close', exact=True).click()
+        expect(dialog).to_have_count(0)
+        expect(page.get_by_text(ALTERNATE['content'], exact=True)).to_be_visible()
+        page.get_by_role('button', name='Merge branches', exact=True).click()
+        page.get_by_label('Second branch').select_option('first')
+        page.get_by_label('Merge prompt').fill('Compare the moons.')
+        page.get_by_role('button', name='Save merge').click()
+        expect(page.get_by_text('Compare the moons.', exact=True)).to_be_visible()
+        for reload in (False, True):
+            if reload:
+                page.reload()
+            expect(page.get_by_role('button', name='View source 1')).to_be_visible()
+            expect(page.locator('#message-input-container')).to_have_js_property('inert', True)
+            expect(page.get_by_role('button', name='Stop', exact=True, include_hidden=True)).to_have_count(0)
+        # Hold a source read open so keyboard dismissal cannot race a fast response.
+        pending = []
+        page.route(f'**/chats/{chat_id}/merge/*/sources', lambda route: pending.append(route), times=1)
+        page.get_by_role('button', name='View source 1').click()
+        dialog = page.get_by_role('dialog', name='Source path')
+        expect(dialog.get_by_role('button', name='Close', exact=True)).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        assert len(pending) == 1
+        pending[0].abort()
+        for index, tip in enumerate([ALTERNATE, FIRST], 1):
+            page.get_by_role('button', name=f'View source {index}').click()
+            dialog = page.get_by_role('dialog', name='Source path')
+            expect(dialog.get_by_text(ROOT['content'], exact=True)).to_be_visible()
+            expect(dialog.get_by_text(tip['content'], exact=True)).to_be_visible()
+            dialog.get_by_role('button', name='Close', exact=True).click()
+            expect(dialog).to_have_count(0)
         browser.close()
 
 
@@ -457,6 +500,12 @@ def test_merge_and_legacy_save(owner, reader):
     messages = result['messages']
     mid = result['currentId']
     turn = messages[mid]
+    sources = f'{path}/merge/{mid}/sources'
+    assert reader.get(sources).status_code == 404
+    assert owner.get(f'{path}/merge/first/sources').status_code == 409
+    paths = read_json(owner.get(sources))
+    assert [[m['id'] for m in branch] for branch in paths] == [['question', 'alternate'], ['question', 'first']]
+    assert paths[1][-1] == {'id': 'first', 'role': 'assistant', 'content': FIRST['content']}
     assert turn['role'] == 'user' and turn['content'] == merge['prompt']
     assert turn['parentId'] == 'alternate'
     assert messages['alternate']['childrenIds'] == [mid]
@@ -628,3 +677,25 @@ def test_secondary_branch_cannot_grant_access_to_another_owners_file(owner, read
     assert upload['id'] not in response.text and 'Private source' not in response.text
     assert read_json(reader.get(path))['chat']['history'] == before
     assert reader.get(f'/api/v1/files/{upload["id"]}/content').status_code == 404
+
+
+def test_recheck_source_attachment_when_opening_saved_merge(owner):
+    file = read_json(
+        owner.post('/api/v1/files/?process=false', files={'file': ('source.txt', b'Source', 'text/plain')})
+    )
+    data = chat(
+        'Pinned source',
+        'first',
+        {**ROOT, 'childrenIds': ['first', 'alternate']},
+        FIRST,
+        {**ALTERNATE, 'files': [{'type': 'file', 'id': file['id'], 'name': 'source.txt'}]},
+    )
+    record = read_json(owner.post(f'{CHATS}/new', json={'chat': data}))
+    path = f'{CHATS}/{record["id"]}/merge'
+    result = read_json(owner.post(path, json={'parent_ids': ['first', 'alternate'], 'prompt': 'Compare'}))
+    sources = f'{path}/{result["chat"]["history"]["currentId"]}/sources'
+    assert read_json(owner.get(sources))[1][-1]['content'] == ALTERNATE['content']
+    owner.delete(f'/api/v1/files/{file["id"]}').raise_for_status()
+    denied = owner.get(sources)
+    assert denied.status_code == 409
+    assert ALTERNATE['content'] not in denied.text and file['id'] not in denied.text
