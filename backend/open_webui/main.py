@@ -1708,6 +1708,10 @@ async def chat_completion(
                     message['modelName'] = agent_model['name']
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None):
+        if fallback_model is not None and form_data['model'] == fallback_model['id']:
+            # Compare-mode runs share the original request. Scope the fallback restriction to its run.
+            state = {**request.scope.get('state', {}), 'require_local_inference': True}
+            request = Request({**request.scope, 'state': state}, receive=request.receive)
         error_detail = None
         try:
             try:

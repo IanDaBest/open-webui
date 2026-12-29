@@ -105,6 +105,7 @@ async def send_request(
     metadata: dict | None = None,
     api_config: dict | None = None,
     request: Request | None = None,
+    allow_redirects: bool = True,
 ):
     r = None
     streaming = False
@@ -121,7 +122,11 @@ async def send_request(
             cookies=cookies,
             ssl=AIOHTTP_CLIENT_SESSION_SSL,
             timeout=get_client_timeout(stream=stream),
+            allow_redirects=allow_redirects,
         )
+
+        if not allow_redirects and 300 <= r.status < 400:
+            raise HTTPException(502, 'Local fallback provider returned a redirect.')
 
         if not r.ok:
             retry_headers = {k: v for k, v in r.headers.items() if k.lower() in ('retry-after', 'retry-after-ms')}
@@ -1196,8 +1201,13 @@ async def generate_chat_completion(
         await check_model_access(user, None, bypass_filter)
 
     url, url_idx = await get_ollama_url(request, payload['model'], url_idx, user)
-    api_configs = await Config.get('ollama.api_configs', {})
+    base_urls, api_configs = await get_ollama_connection_config()
     api_config = resolve_api_config(api_configs, url_idx, url)
+    require_local = getattr(request.state, 'require_local_inference', False)
+    if require_local and (
+        url_idx >= len(base_urls) or url != base_urls[url_idx] or api_config.get('connection_type') != 'local'
+    ):
+        raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
 
     prefix_id = api_config.get('prefix_id')
     payload['model'] = strip_provider_model_prefix(payload['model'], prefix_id)
@@ -1212,6 +1222,7 @@ async def generate_chat_completion(
         metadata=metadata,
         api_config=api_config,
         request=request,
+        allow_redirects=not require_local,
     )
 
 

@@ -138,6 +138,14 @@ async def dispatch_chat_completion(
     model = models.get(model_id)
     if model is None:
         raise Exception('Model not found')
+    if getattr(request.state, 'require_local_inference', False) and (
+        model.get('owned_by') not in ('ollama', 'openai')
+        or model.get('connection_type') != 'local'
+        or model.get('pipe')
+        or model.get('router')
+        or model.get('pipeline')
+    ):
+        raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
 
     # Check if user has access to the model
     if not bypass_filter and user.role == 'user':
