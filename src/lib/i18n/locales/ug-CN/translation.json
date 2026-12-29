@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "notify قورالى ئاپتوماتىك ھادىسە تەڭشەكلىرىنىڭ قانداق بولۇشىدىن قەتئىينەزەر، دائىم قوزغىتىلغان نىشانغا يوللايدۇ.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "كىرگۈزگەن پاروللىرىڭىز ماس كەلمىدى. قايتا تەكشۈرۈپ سىناڭ.",
 	"The prompt has changed. Reopen the comparison before applying.": "تۈرتكە ئۆزگەردى. قوللىنىشتىن بۇرۇن سېلىشتۇرۇشنى قايتا ئېچىڭ.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "shell ۋە ئۇنىڭدا ئىجرا بولۇۋاتقان بارلىق نەرسىلەر توختايدۇ.",
 	"The URL appears once saved.": "ساقلانغاندىن كېيىن URL كۆرۈنىدۇ.",
 	"The voice model chooses when to play a gesture using its name and description.": "ئاۋاز مودېلى ئىشارەتنىڭ نامى ۋە چۈشەندۈرۈشىگە ئاساسەن ئۇنى قاچان قويۇشنى تاللايدۇ.",

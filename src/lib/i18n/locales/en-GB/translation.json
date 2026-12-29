@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "The notify tool always sends to an enabled target, regardless of automatic event settings.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "The passwords you entered don't quite match. Please double-check and try again.",
 	"The prompt has changed. Reopen the comparison before applying.": "The prompt has changed. Reopen the comparison before applying.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "The shell and everything running in it stop.",
 	"The URL appears once saved.": "The URL appears once saved.",
 	"The voice model chooses when to play a gesture using its name and description.": "The voice model chooses when to play a gesture using its name and description.",

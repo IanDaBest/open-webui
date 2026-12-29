@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "ਆਟੋਮੈਟਿਕ ਇਵੈਂਟ ਸੈਟਿੰਗਾਂ ਦੀ ਪਰਵਾਹ ਕੀਤੇ ਬਿਨਾਂ, notify ਟੂਲ ਹਮੇਸ਼ਾ ਕਿਸੇ ਚਾਲੂ ਟਿਕਾਣੇ 'ਤੇ ਭੇਜਦਾ ਹੈ।",
 	"The passwords you entered don't quite match. Please double-check and try again.": "ਤੁਹਾਡੇ ਦਰਜ ਕੀਤੇ ਪਾਸਵਰਡ ਆਪਸ ਵਿੱਚ ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਜਾਂਚ ਕਰੋ ਅਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
 	"The prompt has changed. Reopen the comparison before applying.": "ਪ੍ਰੰਪਟ ਬਦਲ ਗਿਆ ਹੈ। ਲਾਗੂ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਤੁਲਨਾ ਮੁੜ ਖੋਲ੍ਹੋ।",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "ਸ਼ੈੱਲ ਅਤੇ ਇਸ ਵਿੱਚ ਚੱਲ ਰਹੀ ਹਰ ਚੀਜ਼ ਰੁਕ ਜਾਂਦੀ ਹੈ।",
 	"The URL appears once saved.": "ਸੰਭਾਲਣ ਤੋਂ ਬਾਅਦ URL ਦਿਖਾਈ ਦਿੰਦਾ ਹੈ।",
 	"The voice model chooses when to play a gesture using its name and description.": "ਆਵਾਜ਼ ਮਾਡਲ ਇਸ਼ਾਰੇ ਦੇ ਨਾਮ ਅਤੇ ਵੇਰਵੇ ਦੀ ਵਰਤੋਂ ਕਰਕੇ ਚੁਣਦਾ ਹੈ ਕਿ ਇਸ ਨੂੰ ਕਦੋਂ ਚਲਾਉਣਾ ਹੈ।",

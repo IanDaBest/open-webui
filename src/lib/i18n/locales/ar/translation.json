@@ -5222,6 +5222,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "ترسل أداة notify دائمًا إلى وجهة مفعّلة، بغض النظر عن إعدادات الأحداث التلقائية.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "كلمتا المرور اللتان أدخلتهما غير متطابقتين. يُرجى التحقق والمحاولة مجددًا.",
 	"The prompt has changed. Reopen the comparison before applying.": "تغيّرت المطالبة. أعد فتح المقارنة قبل التطبيق.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "ستتوقف الطرفية وكل ما يجري تشغيله فيها.",
 	"The URL appears once saved.": "يظهر عنوان URL بعد الحفظ.",
 	"The voice model chooses when to play a gesture using its name and description.": "يختار النموذج الصوتي متى يؤدي الإيماءة بناءً على اسمها ووصفها.",

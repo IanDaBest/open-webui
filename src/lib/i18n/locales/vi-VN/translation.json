@@ -5013,6 +5013,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Tool notify luôn gửi đến một đích đã bật, bất kể cài đặt sự kiện tự động.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Mật khẩu bạn nhập chưa khớp. Vui lòng kiểm tra lại và thử lại.",
 	"The prompt has changed. Reopen the comparison before applying.": "Prompt đã thay đổi. Mở lại phần so sánh trước khi áp dụng.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Shell và mọi thứ đang chạy trong đó sẽ dừng.",
 	"The URL appears once saved.": "URL sẽ xuất hiện sau khi lưu.",
 	"The voice model chooses when to play a gesture using its name and description.": "Mô hình giọng nói chọn thời điểm phát cử chỉ dựa trên tên và mô tả của cử chỉ đó.",

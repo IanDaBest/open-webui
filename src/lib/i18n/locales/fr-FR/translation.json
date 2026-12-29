@@ -5096,6 +5096,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "L'outil de notification envoie toujours vers une cible activée, indépendamment des paramètres d'événements automatiques.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Les mots de passe saisis ne correspondent pas exactement. Veuillez vérifier et réessayer.",
 	"The prompt has changed. Reopen the comparison before applying.": "Le prompt a changé. Rouvrez la comparaison avant d'appliquer les modifications.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Le shell et tout ce qui s'y exécute s'arrêteront.",
 	"The URL appears once saved.": "L'URL apparaîtra une fois enregistrée.",
 	"The voice model chooses when to play a gesture using its name and description.": "Le modèle vocal choisit quand jouer un geste à partir de son nom et de sa description.",

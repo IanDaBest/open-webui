@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "தானியங்கி நிகழ்வு அமைப்புகளைப் பொருட்படுத்தாமல், notify கருவி எப்போதும் இயக்கப்பட்ட இலக்கிற்கு அனுப்புகிறது.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "நீங்கள் உள்ளிட்ட கடவுச்சொற்கள் சரியாகப் பொருந்தவில்லை. இருமுறை சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
 	"The prompt has changed. Reopen the comparison before applying.": "ப்ராம்ட் மாறியுள்ளது. பயன்படுத்துவதற்கு முன் ஒப்பீட்டை மீண்டும் திறக்கவும்.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "ஷெல்லும் அதில் இயங்கும் அனைத்தும் நிறுத்தப்படும்.",
 	"The URL appears once saved.": "சேமித்ததும் URL தோன்றும்.",
 	"The voice model chooses when to play a gesture using its name and description.": "சைகையின் பெயரையும் விளக்கத்தையும் பயன்படுத்தி அதை எப்போது இயக்க வேண்டும் என்பதைக் குரல் மாதிரி தேர்ந்தெடுக்கிறது.",

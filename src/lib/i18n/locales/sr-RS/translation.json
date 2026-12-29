@@ -5096,6 +5096,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Алат notify увек шаље на омогућено одредиште, без обзира на подешавања аутоматских догађаја.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Лозинке које сте унели се не подударају. Проверите их још једном и покушајте поново.",
 	"The prompt has changed. Reopen the comparison before applying.": "Упит је измењен. Поново отворите поређење пре примене.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Љуска и све што је у њој покренуто биће заустављени.",
 	"The URL appears once saved.": "URL се приказује након чувања.",
 	"The voice model chooses when to play a gesture using its name and description.": "Гласовни модел бира када ће извести гест на основу његовог назива и описа.",

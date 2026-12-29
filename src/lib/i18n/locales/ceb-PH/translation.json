@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Ang himan nga notify kanunayng magpadala ngadto sa gipaandar nga padulngan, bisan unsa pa ang mga setting sa awtomatikong panghitabo.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Dili magkatugma ang mga password nga imong gisulod. Susiha pag-usab ug sulayi pag-usab.",
 	"The prompt has changed. Reopen the comparison before applying.": "Nausab na ang aghat. Ablihi pag-usab ang pagtandi sa dili pa gamiton ang mga kausaban.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Mohunong ang tighubad sa mga sugo ug ang tanan nga nagdagan niini.",
 	"The URL appears once saved.": "Ang URL makita human matipigan.",
 	"The voice model chooses when to play a gesture using its name and description.": "Ang modelo sa tingog mopili kon kanus-a ipakita ang senyas gamit ang ngalan ug deskripsyon niini.",

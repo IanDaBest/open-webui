@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "notify tresnak beti bidaltzen du gaitutako helmuga batera, gertaera automatikoen ezarpenak edozein direla ere.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Idatzi dituzun pasahitzak ez datoz bat. Egiaztatu berriro eta saiatu berriz.",
 	"The prompt has changed. Reopen the comparison before applying.": "Prompt-a aldatu da. Ireki berriro alderaketa aplikatu aurretik.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Komando-interpretea eta bertan exekutatzen ari den guztia gelditzen dira.",
 	"The URL appears once saved.": "URLa gorde ondoren agertzen da.",
 	"The voice model chooses when to play a gesture using its name and description.": "Ahots-modeloak keinu bat noiz erreproduzitu erabakitzen du haren izena eta deskribapena erabiliz.",

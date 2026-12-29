@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "notify ٹول خودکار ایونٹس کی ترتیبات سے قطع نظر ہمیشہ کسی فعال منزل کو بھیجتا ہے۔",
 	"The passwords you entered don't quite match. Please double-check and try again.": "آپ کے درج کردہ پاس ورڈ آپس میں نہیں ملتے۔ براہ کرم دوبارہ چیک کریں اور دوبارہ کوشش کریں۔",
 	"The prompt has changed. Reopen the comparison before applying.": "پرامپٹ تبدیل ہو گیا ہے۔ لاگو کرنے سے پہلے موازنہ دوبارہ کھولیں۔",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "شیل اور اس میں چلنے والی ہر چیز رک جائے گی۔",
 	"The URL appears once saved.": "محفوظ ہونے کے بعد URL نظر آتا ہے۔",
 	"The voice model chooses when to play a gesture using its name and description.": "وائس ماڈل اشارے کے نام اور تفصیل کی مدد سے طے کرتا ہے کہ اسے کب چلانا ہے۔",

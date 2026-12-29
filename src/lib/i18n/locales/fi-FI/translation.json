@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Ilmoitustyökalu lähettää aina käytössä olevaan kohteeseen automaattisten tapahtuma-asetusten tilasta riippumatta.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Antamasi salasanat eivät täysin täsmää. Tarkista ne ja yritä uudelleen.",
 	"The prompt has changed. Reopen the comparison before applying.": "Kehote on muuttunut. Avaa vertailu uudelleen ennen käyttöönottoa.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Komentotulkki ja kaikki siinä käynnissä oleva pysähtyvät.",
 	"The URL appears once saved.": "Verkko-osoite tulee näkyviin tallennuksen jälkeen.",
 	"The voice model chooses when to play a gesture using its name and description.": "Puhemalli päättää eleen nimen ja kuvauksen perusteella, milloin se toistetaan.",

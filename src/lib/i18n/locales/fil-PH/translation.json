@@ -5057,6 +5057,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Palaging nagpapadala ang notify tool sa isang naka-enable na patutunguhan, anuman ang mga setting ng awtomatikong event.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Hindi magkatugma ang mga password na inilagay mo. Pakisuring mabuti at subukan muli.",
 	"The prompt has changed. Reopen the comparison before applying.": "Nagbago ang prompt. Buksan muli ang paghahambing bago ilapat.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Hihinto ang shell at lahat ng tumatakbo rito.",
 	"The URL appears once saved.": "Lalabas ang URL kapag na-save na.",
 	"The voice model chooses when to play a gesture using its name and description.": "Pinipili ng modelo ng boses kung kailan ipapakita ang isang gesture gamit ang pangalan at paglalarawan nito.",

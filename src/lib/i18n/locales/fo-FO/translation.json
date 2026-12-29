@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Fráboðanaramboðið sendir altíð til eitt virkið mál, óheft av stillingum fyri sjálvvirkar hendingar.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Loyniorðini, tú skrivaði, samsvara ikki. Kanna tey og royn aftur.",
 	"The prompt has changed. Reopen the comparison before applying.": "Promptið er broytt. Lat samanberingina upp aftur, áðrenn tú brúkar broytingarnar.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Shell og alt, sum koyrir í tí, steðga.",
 	"The URL appears once saved.": "URL-ið verður víst, tá tað er goymt.",
 	"The voice model chooses when to play a gesture using its name and description.": "Røddarmodellið velur, nær ein rørsla skal spælast, út frá navni og lýsing hennara.",

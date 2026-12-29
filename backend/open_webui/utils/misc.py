@@ -5,11 +5,13 @@ import difflib
 import hashlib
 import ipaddress
 import logging
+from math import ceil
 import re
 import threading
 import time
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional, Sequence, Union
@@ -44,6 +46,30 @@ def merge_model_params(base: dict, override: dict) -> dict:
     if isinstance(base_custom, dict) and (override_custom is None or isinstance(override_custom, dict)):
         params['custom_params'] = {**base_custom, **(override_custom or {})}
     return params
+
+
+def get_provider_retry_at(response: object, *, now: float | None = None) -> int | None:
+    """Return the absolute retry time from a provider's HTTP 429 response."""
+    if getattr(response, 'status_code', None) != 429:
+        return None
+    headers = getattr(response, 'headers', None) or {}
+    raw = next((value.strip() for key, value in headers.items() if key.lower() == 'retry-after'), '')
+    if not raw or len(raw) > 128:
+        return None
+    now = time.time() if now is None else now
+    try:
+        if raw.isascii() and raw.isdecimal():
+            # Round upward so a fractional current second never shortens a delay.
+            retry_at = ceil(now) + int(raw)
+        else:
+            retry_date = parsedate_to_datetime(raw)
+            if retry_date.tzinfo is None:
+                retry_date = retry_date.replace(tzinfo=timezone.utc)
+            retry_at = retry_date.timestamp()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    # Keep the result within the supported calendar range.
+    return int(retry_at) if now <= retry_at <= 253402300799 else None
 
 
 def get_response_error_detail(response: object) -> str:

@@ -40,6 +40,18 @@ def provider(received=None):
             if received is not None:
                 received.append(body)
             prompt = body['messages'][-1]['content']
+            if prompt in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
+                retry_after = {
+                    'Retry after delay': '120',
+                    'Retry after date': 'Fri, 01 Jan 2100 00:00:00 GMT',
+                    'Malformed retry time': '-1',
+                }[prompt]
+                self.send_response(429)
+                self.send_header('Retry-After', retry_after)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"Provider rate limit"}}')
+                return
             if prompt == 'Editor question':
                 prior = [message['content'] for message in body['messages'][:-1]]
                 if 'Browser question' not in prior or 'Browser response.' not in prior:
@@ -223,3 +235,45 @@ def test_editor_chat(tmp_path):
                 assert messages[partial]['done']
                 assert 'Partial response' in json.dumps(messages[partial]['output'])
             browser.close()
+
+
+def test_provider_retry_time_survives_reconnect(tmp_path):
+    credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
+    received = []
+    with provider(received) as api:
+        env = server_env(tmp_path) | {
+            'WEBUI_ADMIN_EMAIL': credentials['email'],
+            'WEBUI_ADMIN_PASSWORD': credentials['password'],
+            'ENABLE_OPENAI_API': 'true',
+            'OPENAI_API_BASE_URL': api,
+            'OPENAI_API_KEY': 'fixture',
+            'DEFAULT_MODELS': MODEL,
+        }
+        with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False, timeout=15) as client:
+            token = client.post('/api/v1/auths/signin', json=credentials).raise_for_status().json()['token']
+            client.headers['Authorization'] = f'Bearer {token}'
+            expected = {}
+            with connect(url, token) as (socket, events):
+                for text in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
+                    chat_id = (
+                        client.post(f'{CHATS}/new', json={'chat': {'models': [MODEL]}}).raise_for_status().json()['id']
+                    )
+                    started = time.time()
+                    _, reply_id, _ = send(client, socket, chat_id, None, text)
+                    data = wait_event(events, chat_id, reply_id, 'chat:message:error')
+                    assert data['done']
+                    error = data['error']
+                    assert error['content'] == 'Provider rate limit'
+                    if text == 'Retry after delay':
+                        assert started + 120 <= error['retry_at'] <= time.time() + 121
+                    elif text == 'Retry after date':
+                        assert error['retry_at'] == 4102444800
+                    else:
+                        assert 'retry_at' not in error
+                    expected[chat_id, reply_id] = error
+            with httpx.Client(base_url=url, trust_env=False, headers=client.headers) as fresh:
+                for (chat_id, reply_id), error in expected.items():
+                    history = fresh.get(f'{CHATS}/{chat_id}').raise_for_status().json()['chat']['history']
+                    assert history['messages'][reply_id]['error'] == error
+            for text in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
+                assert sum(item['messages'][-1]['content'] == text for item in received) == 1

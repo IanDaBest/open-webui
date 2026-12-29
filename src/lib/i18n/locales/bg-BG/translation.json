@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Инструментът notify винаги изпраща към активиран получател независимо от настройките за автоматични събития.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Въведените пароли не съвпадат. Проверете ги и опитайте отново.",
 	"The prompt has changed. Reopen the comparison before applying.": "Промптът е променен. Отворете отново сравнението, преди да приложите промените.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Командната обвивка и всичко, което се изпълнява в нея, се спират.",
 	"The URL appears once saved.": "URL адресът се показва след запазване.",
 	"The voice model chooses when to play a gesture using its name and description.": "Гласовият модел избира кога да изпълни жест въз основа на неговото име и описание.",

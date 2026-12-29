@@ -5013,6 +5013,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "無論自動事件設定為何，通知工具一律會傳送至已啟用的目標。",
 	"The passwords you entered don't quite match. Please double-check and try again.": "兩次輸入的密碼不一致。請再次檢查並重試。",
 	"The prompt has changed. Reopen the comparison before applying.": "提示詞已變更，請重新開啟比較後再套用。",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "此 Shell 及其中執行的所有程序都會停止。",
 	"The URL appears once saved.": "儲存後會顯示 URL。",
 	"The voice model chooses when to play a gesture using its name and description.": "語音模型會根據手勢的名稱與說明來決定播放時機。",

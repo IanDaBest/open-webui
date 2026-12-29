@@ -5138,6 +5138,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Nástroj notify vždy odesílá do povoleného cíle bez ohledu na nastavení automatických událostí.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Zadaná hesla se úplně neshodují. Zkontrolujte je prosím a zkuste to znovu.",
 	"The prompt has changed. Reopen the comparison before applying.": "Instrukce se změnily. Před použitím změn znovu otevřete porovnání.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Příkazový interpret a vše, co v něm běží, se zastaví.",
 	"The URL appears once saved.": "URL se zobrazí po uložení.",
 	"The voice model chooses when to play a gesture using its name and description.": "Hlasový model podle názvu a popisu gesta rozhoduje, kdy ho přehraje.",

@@ -273,7 +273,7 @@ from open_webui.utils.middleware import (
     process_chat_response,
     publish_chat_failed_event,
 )
-from open_webui.utils.misc import get_response_error_detail, merge_model_params
+from open_webui.utils.misc import get_provider_retry_at, get_response_error_detail, merge_model_params
 from open_webui.utils.model_ids import strip_provider_model_prefix
 from open_webui.utils.models import (
     check_model_access,
@@ -1713,6 +1713,7 @@ async def chat_completion(
             state = {**request.scope.get('state', {}), 'require_local_inference': True}
             request = Request({**request.scope, 'state': state}, receive=request.receive)
         error_detail = None
+        retry_at = None
         try:
             try:
                 target = (
@@ -1768,9 +1769,14 @@ async def chat_completion(
 
                     asyncio.create_task(run_router_title_generation())
 
-                response = await chat_completion_handler(request, form_data, user)
+                try:
+                    response = await chat_completion_handler(request, form_data, user)
+                except HTTPException as error:
+                    retry_at = get_provider_retry_at(error)
+                    raise
 
                 if isinstance(response, Response) and response.status_code >= 400:
+                    retry_at = get_provider_retry_at(response)
                     error_detail = get_response_error_detail(response)
                     if metadata.get('session_id') and metadata.get('chat_id'):
                         return None
@@ -1814,6 +1820,9 @@ async def chat_completion(
             finally:
                 if error_detail is not None:
                     log.error('Error processing chat payload: %s', error_detail)
+                    message_error = {'content': error_detail}
+                    if retry_at is not None:
+                        message_error['retry_at'] = retry_at
                     if metadata.get('chat_id') and metadata.get('message_id'):
                         if is_saved_chat_id(metadata['chat_id']):
                             try:
@@ -1822,7 +1831,7 @@ async def chat_completion(
                                     metadata['message_id'],
                                     {
                                         'parentId': metadata.get('user_message_id'),
-                                        'error': {'content': error_detail},
+                                        'error': message_error,
                                         'done': True,
                                         'meta': {'response_ended_at': time.time()},
                                     },
@@ -1836,7 +1845,7 @@ async def chat_completion(
                                 await event_emitter(
                                     {
                                         'type': 'chat:message:error',
-                                        'data': {'error': {'content': error_detail}, 'done': True},
+                                        'data': {'error': message_error, 'done': True},
                                     }
                                 )
                         except Exception:
