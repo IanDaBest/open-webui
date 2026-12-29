@@ -1,116 +1,103 @@
-"""Offline replay fixture for the text-only portion of the two-store sync pilot."""
+"""Exercise the text-only sync pilot through its CLI using two isolated databases."""
 
-from contextlib import closing
-from dataclasses import asdict, dataclass
 import json
-import sqlite3
+from pathlib import Path
+import subprocess
+import sys
+from uuid import uuid4
 
 import pytest
 
-
-@dataclass(frozen=True)
-class Operation:
-    sequence: int
-    message: str
-    parent: str | None = None
-    text: str | None = None  # A missing body represents a permanent deletion.
+PILOT = Path(__file__).resolve().parents[2] / 'scripts/history-sync-pilot.py'
 
 
-def open_store(path):
-    db = sqlite3.connect(path)
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS operation (
-            replica TEXT NOT NULL,
-            sequence INTEGER NOT NULL,
-            message TEXT NOT NULL,
-            text TEXT,
-            payload TEXT NOT NULL,
-            PRIMARY KEY (replica, sequence)
-        )
-        """
+def cli(path, *args, payload=None, error=None):
+    result = subprocess.run(
+        [sys.executable, PILOT, path, *args],
+        input=json.dumps(payload) if payload is not None else None,
+        capture_output=True,
+        text=True,
+        timeout=10,
     )
-    return db
+    if error:
+        assert result.returncode == 1
+        assert error in result.stderr
+        return None
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout) if result.stdout else None
 
 
-def recorded_cursor(db, replica):
-    return db.execute('SELECT COALESCE(MAX(sequence), 0) FROM operation WHERE replica = ?', (replica,)).fetchone()[0]
-
-
-def replay(db, replica, operations):
-    """Rebuild a local store from the ordered feed for an already selected chat."""
-    with db:
-        cursor = recorded_cursor(db, replica)
-        for op in operations:
-            payload = json.dumps(asdict(op), sort_keys=True)
-            if op.sequence <= cursor:
-                saved = db.execute(
-                    'SELECT payload FROM operation WHERE replica = ? AND sequence = ?',
-                    (replica, op.sequence),
-                ).fetchone()
-                if saved != (payload,):
-                    raise ValueError('Conflicting operation ID')
-                continue
-            if op.sequence != cursor + 1:
-                raise ValueError('Sequence gap')
-            if op.text is not None and op.parent is not None:
-                linked = db.execute('SELECT 1 FROM operation WHERE message = ?', (op.parent,)).fetchone()
-                if not linked:
-                    raise ValueError('Missing parent')
-            db.execute(
-                'INSERT INTO operation VALUES (?, ?, ?, ?, ?)',
-                (replica, op.sequence, op.message, op.text, payload),
-            )
-            cursor = op.sequence
-    return cursor
-
-
-def visible_messages(db):
-    """List surviving nodes and their parent links without traversing deleted paths."""
-    rows = db.execute('SELECT message, text, payload FROM operation ORDER BY replica, sequence').fetchall()
-    deleted = {message for message, body, _ in rows if body is None}
-    available = {message: (body, json.loads(payload)['parent']) for message, body, payload in rows if body is not None}
-    return {message: pair for message, pair in available.items() if message not in deleted}
-
-
-def test_two_stores_retain_offline_branches_and_delete_without_resurrection(tmp_path):
+@pytest.fixture
+def paired(tmp_path):
+    chat, first_id, second_id = (str(uuid4()) for _ in range(3))
     first, second = tmp_path / 'first.db', tmp_path / 'second.db'
-    root = Operation(1, 'root', text='Start')
-    left = Operation(2, 'offline', parent='root', text='Offline reply')
-    right = Operation(1, 'remote', parent='root', text='Concurrent reply')
-    removal = Operation(2, 'root')
-    with closing(open_store(first)) as a, closing(open_store(second)) as b:
-        assert replay(a, 'first', [root, left]) == 2
-        assert replay(b, 'first', [root]) == 1
-        assert replay(b, 'second', [right, removal]) == 2
-        assert replay(a, 'second', [right, removal]) == 2
-        assert replay(b, 'first', [root, left]) == 2
-
-    with closing(open_store(first)) as a, closing(open_store(second)) as b:
-        assert recorded_cursor(a, 'second') == recorded_cursor(b, 'first') == 2
-        assert replay(a, 'second', [right, removal]) == 2
-        assert replay(b, 'first', [root, left]) == 2
-        assert (
-            visible_messages(a)
-            == visible_messages(b)
-            == {
-                'offline': ('Offline reply', 'root'),
-                'remote': ('Concurrent reply', 'root'),
-            }
-        )
-        for db in (a, b):
-            assert db.execute('SELECT COUNT(*) FROM operation').fetchone() == (4,)
+    cli(first, 'init', chat, first_id, second_id)
+    cli(second, 'init', chat, second_id, first_id)
+    return first, second
 
 
-def test_interrupted_batch_commits_neither_messages_nor_cursor(tmp_path):
-    initial = Operation(1, 'root', text='Start')
-    next_turn = Operation(2, 'reply', parent='root', text='Retry me')
-    with closing(open_store(tmp_path / 'receiver.db')) as db:
-        with pytest.raises(ValueError, match='Sequence gap'):
-            replay(db, 'sender', [initial, Operation(3, 'invalid')])
-        assert recorded_cursor(db, 'sender') == 0
-        assert not visible_messages(db)
-        assert replay(db, 'sender', [initial, next_turn]) == 2
-        with pytest.raises(ValueError, match='Conflicting operation ID'):
-            replay(db, 'sender', [Operation(2, 'reply', parent='root', text='Different body')])
-        assert visible_messages(db)['reply'] == ('Retry me', 'root')
+def test_two_stores_retain_offline_branches_and_delete_without_resurrection(paired):
+    first, second = paired
+    root, left, right = (str(uuid4()) for _ in range(3))
+    cli(first, 'append', root, 'Start')
+    assert cli(second, 'apply', payload=cli(first, 'pull')) == 1
+
+    cli(first, 'append', left, 'Offline reply', '--parent', root)
+    cli(second, 'append', right, 'Concurrent reply', '--parent', root)
+    cli(second, 'delete', root)
+    feed_from_first = cli(first, 'pull', '--after', str(cli(second, 'cursor')))
+    feed_from_second = cli(second, 'pull', '--after', str(cli(first, 'cursor')))
+    assert len(feed_from_first['operations']) == 1
+    assert len(feed_from_second['operations']) == 2
+
+    # Each command reopens the database. Repeat both exchanges after the writes.
+    for _ in range(2):
+        assert cli(first, 'apply', payload=feed_from_second) == 2
+        assert cli(second, 'apply', payload=feed_from_first) == 2
+    assert cli(second, 'apply', payload=cli(first, 'pull')) == 2
+    assert cli(first, 'messages') == cli(second, 'messages')
+    assert {entry['message']: entry['parent'] for entry in cli(second, 'messages')} == {left: root, right: root}
+    assert cli(first, 'pull', '--after', str(cli(second, 'cursor')))['operations'] == []
+
+
+def test_conflict_and_gap_do_not_advance_cursor(paired):
+    first, second = paired
+    root, reply = (str(uuid4()) for _ in range(2))
+    cli(first, 'append', root, 'Start')
+    cli(first, 'append', reply, 'Retry me', '--parent', root)
+    feed = cli(first, 'pull')
+    altered = {**feed, 'operations': [feed['operations'][0], {**feed['operations'][1], 'sequence': 3}]}
+    cli(second, 'apply', payload=altered, error='Sequence gap')
+    assert cli(second, 'cursor') == 0
+    assert cli(second, 'messages') == []
+    assert cli(second, 'apply', payload=feed) == 2
+
+    altered['operations'][1].update(sequence=2, body='Different body')
+    cli(second, 'apply', payload=altered, error='Conflicting operation ID')
+    assert cli(second, 'messages') == cli(first, 'messages')
+
+
+def test_out_of_scope_feed_is_rejected(paired):
+    first, second = paired
+    cli(first, 'append', str(uuid4()), 'Stay in this chat')
+    feed = cli(first, 'pull')
+    for field in ('chat', 'source', 'target'):
+        cli(second, 'apply', payload={**feed, field: str(uuid4())}, error='does not match')
+    assert cli(second, 'cursor') == 0
+    assert cli(second, 'messages') == []
+
+
+def test_delete_before_append_hides_late_message_and_rejects_cycle(paired):
+    first, second = paired
+    root, reply = (str(uuid4()) for _ in range(2))
+    cli(second, 'delete', root)
+    assert cli(first, 'apply', payload=cli(second, 'pull')) == 1
+    cli(first, 'append', reply, 'Child of deleted node', '--parent', root)
+    cli(first, 'append', root, 'Cycle', '--parent', reply, error='Parent cycle')
+    cli(first, 'append', root, 'Late original')
+    assert cli(second, 'apply', payload=cli(first, 'pull')) == 2
+    assert (
+        cli(first, 'messages')
+        == cli(second, 'messages')
+        == [{'message': reply, 'body': 'Child of deleted node', 'parent': root}]
+    )
