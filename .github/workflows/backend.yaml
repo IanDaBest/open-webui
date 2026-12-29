@@ -15,10 +15,10 @@ on:
         type: string
   push:
     branches: [main, dev]
-    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'scripts/history-sync-pilot.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
   pull_request:
     branches: [main, dev]
-    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'scripts/history-sync-pilot.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
 
 concurrency:
   group: backend-${{ inputs.sync_candidate && 'sync' || 'direct' }}-${{ github.ref }}

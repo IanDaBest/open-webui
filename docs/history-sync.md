@@ -60,3 +60,31 @@ after payload removal. Treat tombstones as sufficient references for blocked
 paths so a missing payload cannot stall replay. Recheck deletion and authorization before publishing
 a staged file and discard stale uploads. Track file completion separately
 so a history acknowledgement cannot mark a missing file available.
+
+## Run the local replay pilot
+
+The SQLite pilot for #22 takes synthetic text through the command line. Use
+two new database paths in a scratch directory. Give both stores the same chat
+UUID and reverse their replica and peer UUIDs. Generate each UUID once.
+
+```sh
+python scripts/history-sync-pilot.py first.db init "$chat" "$first_replica" "$second_replica"
+python scripts/history-sync-pilot.py second.db init "$chat" "$second_replica" "$first_replica"
+python scripts/history-sync-pilot.py first.db append "$message" "Fixture text"
+python scripts/history-sync-pilot.py first.db pull > first-feed.json
+python scripts/history-sync-pilot.py second.db apply < first-feed.json
+python scripts/history-sync-pilot.py second.db messages
+```
+
+For later exchanges, read the receiving store's `cursor` and pass it to
+the sender as `pull --after CURSOR`. The same process works in reverse.
+Use `append --parent MESSAGE_UUID` to link replies and `delete MESSAGE_UUID`
+to record a tombstone. A failed apply rolls back the entire batch. Reapplying
+an identical feed yields the same cursor without adding duplicate operations.
+
+This pilot uses dedicated scratch files and a manually configured pairing.
+The pairing identifiers check feed scope and do not authenticate a sender.
+The pilot has no network access or connection to the Open WebUI chat store.
+Use only trusted synthetic inputs. Account authorization, outbox capture,
+transfer policy and push and pull endpoints are still required. The message
+listing preserves links to deleted parents without navigating through them.
