@@ -5236,6 +5236,33 @@ async def streaming_chat_response_handler(response, ctx):
                             },
                         )
 
+                async def record_stream_error(error):
+                    # Only the provider's explicit codes can identify a limit for recovery.
+                    code = error.get('code') if isinstance(error, dict) else None
+                    provider_limit = None
+                    if code == 'rate_limit_exceeded':
+                        provider_limit = 'rate_limit'
+                    elif code == 'insufficient_quota':
+                        provider_limit = 'quota_exhausted'
+
+                    saved_error = {'content': error}
+                    live_error = (
+                        {key: value for key, value in error.items() if key != 'provider_limit'}
+                        if isinstance(error, dict)
+                        else error
+                    )
+                    if provider_limit:
+                        saved_error['provider_limit'] = provider_limit
+                        live_error['provider_limit'] = provider_limit
+                    if save_to_chat:
+                        try:
+                            await Chats.upsert_message_to_chat_by_id_and_message_id(
+                                metadata['chat_id'], metadata['message_id'], {'error': saved_error}
+                            )
+                        except Exception:
+                            log.exception('Failed to persist provider stream error')
+                    await event_emitter({'type': 'chat:completion', 'data': {'error': live_error}})
+
                 async def stream_body_handler(response, current_form_data):
                     nonlocal usage
                     nonlocal current_usage
@@ -5413,18 +5440,7 @@ async def streaming_chat_response_handler(response, ctx):
                                 raw_error = raw_obj.get('error') if isinstance(raw_obj, dict) else None
                                 if raw_error:
                                     finish_reason = 'failed'
-                                    if save_to_chat:
-                                        try:
-                                            await Chats.upsert_message_to_chat_by_id_and_message_id(
-                                                metadata['chat_id'],
-                                                metadata['message_id'],
-                                                {
-                                                    'error': {'content': raw_error},
-                                                },
-                                            )
-                                        except Exception:
-                                            pass
-                                    await event_emitter({'type': 'chat:completion', 'data': {'error': raw_error}})
+                                    await record_stream_error(raw_error)
                             except Exception:
                                 pass
                             continue
@@ -5538,23 +5554,7 @@ async def streaming_chat_response_handler(response, ctx):
                                             log.error(
                                                 'Provider returned error (streaming): %s', response_metadata['error']
                                             )
-                                            if save_to_chat:
-                                                try:
-                                                    await Chats.upsert_message_to_chat_by_id_and_message_id(
-                                                        metadata['chat_id'],
-                                                        metadata['message_id'],
-                                                        {
-                                                            'error': {'content': response_metadata['error']},
-                                                        },
-                                                    )
-                                                except Exception:
-                                                    pass
-                                            await event_emitter(
-                                                {
-                                                    'type': 'chat:completion',
-                                                    'data': {'error': response_metadata['error']},
-                                                }
-                                            )
+                                            await record_stream_error(response_metadata['error'])
 
                                     await emit_response_completion_event(data)
 
@@ -5589,25 +5589,7 @@ async def streaming_chat_response_handler(response, ctx):
                                         if error:
                                             finish_reason = 'failed'
                                             log.error('Provider returned error (streaming): %s', error)
-                                            if save_to_chat:
-                                                try:
-                                                    await Chats.upsert_message_to_chat_by_id_and_message_id(
-                                                        metadata['chat_id'],
-                                                        metadata['message_id'],
-                                                        {
-                                                            'error': {'content': error},
-                                                        },
-                                                    )
-                                                except Exception:
-                                                    pass
-                                            await event_emitter(
-                                                {
-                                                    'type': 'chat:completion',
-                                                    'data': {
-                                                        'error': error,
-                                                    },
-                                                }
-                                            )
+                                            await record_stream_error(error)
                                         continue
 
                                     if choices[0].get('finish_reason'):

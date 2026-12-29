@@ -52,6 +52,21 @@ def provider(received=None):
                 self.end_headers()
                 self.wfile.write(b'{"error":{"message":"Provider rate limit"}}')
                 return
+            if prompt in ('Stream rate limit', 'Stream quota limit', 'Stream unrelated error'):
+                code = {
+                    'Stream rate limit': 'rate_limit_exceeded',
+                    'Stream quota limit': 'insufficient_quota',
+                    'Stream unrelated error': 'service_unavailable',
+                }[prompt]
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+                delta = {'choices': [{'index': 0, 'delta': {'content': 'Before the error'}}]}
+                self.wfile.write(f'data: {json.dumps(delta)}\n\n'.encode())
+                error = {'error': {'code': code, 'message': 'Provider stream failed'}}
+                self.wfile.write(f'data: {json.dumps(error)}\n\n'.encode())
+                self.wfile.write(b'data: [DONE]\n\n')
+                return
             if prompt == 'Editor question':
                 prior = [message['content'] for message in body['messages'][:-1]]
                 if 'Browser question' not in prior or 'Browser response.' not in prior:
@@ -277,3 +292,51 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                     assert history['messages'][reply_id]['error'] == error
             for text in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
                 assert sum(item['messages'][-1]['content'] == text for item in received) == 1
+
+
+def test_stream_limit_classification_preserves_partial_reply(tmp_path):
+    credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
+    received = []
+    with provider(received) as api:
+        env = server_env(tmp_path) | {
+            'WEBUI_ADMIN_EMAIL': credentials['email'],
+            'WEBUI_ADMIN_PASSWORD': credentials['password'],
+            'ENABLE_OPENAI_API': 'true',
+            'OPENAI_API_BASE_URL': api,
+            'OPENAI_API_KEY': 'fixture',
+            'DEFAULT_MODELS': MODEL,
+        }
+        with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False, timeout=15) as client:
+            token = client.post('/api/v1/auths/signin', json=credentials).raise_for_status().json()['token']
+            client.headers['Authorization'] = f'Bearer {token}'
+            for prompt, expected in (
+                ('Stream rate limit', 'rate_limit'),
+                ('Stream quota limit', 'quota_exhausted'),
+                ('Stream unrelated error', None),
+            ):
+                chat_id = (
+                    client.post(f'{CHATS}/new', json={'chat': {'models': [MODEL]}}).raise_for_status().json()['id']
+                )
+                with connect(url, token) as (socket, events):
+                    _, reply_id, _ = send(client, socket, chat_id, None, prompt)
+                    assert wait_event(events, chat_id, reply_id, 'response:completion')['delta'] == 'Before the error'
+                    for _ in range(10):
+                        data = wait_event(events, chat_id, reply_id, 'chat:completion')
+                        if data.get('error'):
+                            assert data['error']['message'] == 'Provider stream failed'
+                            assert data['error'].get('provider_limit') == expected
+                            break
+                    else:
+                        pytest.fail('Stream error was not emitted')
+                path = f'{CHATS}/{chat_id}'
+                for _ in range(30):
+                    messages = client.get(path).raise_for_status().json()['chat']['history']['messages']
+                    reply = messages[reply_id]
+                    if reply.get('done'):
+                        break
+                    time.sleep(0.1)
+                assert reply['done']
+                assert 'Before the error' in json.dumps(reply['output'])
+                assert reply['error']['content']['message'] == 'Provider stream failed'
+                assert reply['error'].get('provider_limit') == expected
+                assert sum(item['messages'][-1]['content'] == prompt for item in received) == 1
