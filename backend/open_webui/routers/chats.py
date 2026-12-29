@@ -1733,6 +1733,11 @@ async def merge_chat_branches(request: Request, id: str, form_data: MergeBranche
     return await shared_chat_response(chat, user)
 
 
+@router.get('/{id}/merge/{turn_id}/sources')
+async def get_merge_sources(id: str, turn_id: str, user=Depends(get_verified_user)):
+    return await Chats.merge_sources(id, user.id, turn_id)
+
+
 class MessagesForm(BaseModel):
     messages: dict[str, dict]
 

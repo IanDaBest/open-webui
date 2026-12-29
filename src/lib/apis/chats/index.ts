@@ -800,6 +800,33 @@ export const getChatListByTagName = async (token: string = '', tagName: string) 
 	}));
 };
 
+export const mergeChatBranches = async (
+	token: string,
+	id: string,
+	parent_ids: [string, string],
+	prompt: string
+) => {
+	const response = await fetch(`${WEBUI_API_BASE_URL}/chats/${encodeURIComponent(id)}/merge`, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ parent_ids, prompt })
+	});
+	if (!response.ok) throw new Error('Merge failed');
+	return response.json();
+};
+
+export const getMergeSources = async (token: string, id: string, turn: string) => {
+	const response = await fetch(
+		`${WEBUI_API_BASE_URL}/chats/${encodeURIComponent(id)}/merge/${encodeURIComponent(turn)}/sources`,
+		{
+			headers: { authorization: `Bearer ${token}` },
+			cache: 'no-store'
+		}
+	);
+	if (!response.ok) throw new Error('Sources unavailable');
+	return response.json();
+};
+
 export const getChatById = async (token: string, id: string, signal?: AbortSignal) => {
 	let error = null;
 

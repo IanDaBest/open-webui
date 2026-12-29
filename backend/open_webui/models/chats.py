@@ -18,7 +18,7 @@ from open_webui.models.comments import delete_resource_comments
 from open_webui.internal.db import Base, JSONField, get_async_db, get_async_db_context, strip_nul_from_json
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.automations import AutomationRun
-from open_webui.models.chat_merges import MergeConflict, source_ancestry
+from open_webui.models.chat_merges import MergeConflict, parents, source_ancestry
 from open_webui.models.chat_messages import ChatMessage, ChatMessages
 from open_webui.models.folders import Folders
 from open_webui.models.tags import Tags, delete_resource_tags, get_tag_id, resource_tag_filter
@@ -1284,28 +1284,63 @@ class ChatTable:
         if metadata_row is not None:
             return metadata_row[0]
 
+    async def _check_merge_files(self, db, messages, ancestry, owner):
+        from open_webui.models.files import File
+
+        file_ids = set()
+        for mid in ancestry:
+            files = messages[mid].get('files') or []
+            if not isinstance(files, list):
+                raise MergeConflict()
+            for file in files:
+                if not isinstance(file, dict) or not isinstance(file.get('id'), str):
+                    raise MergeConflict()
+                file_ids.add(file['id'])
+        if file_ids:
+            owned = await db.scalars(select(File.id).where(File.user_id == owner, File.id.in_(file_ids)))
+            if set(owned) != file_ids:
+                raise MergeConflict()
+
+    async def merge_sources(self, chat_id: str, owner: str, turn_id: str):
+        from fastapi import HTTPException
+
+        async with get_async_db() as db:
+            chat = await db.get(Chat, chat_id)
+            if chat is None or chat.user_id != owner:
+                raise HTTPException(404, 'Chat not found.')
+            messages = await ChatMessages.get_messages_map_by_chat_id(chat_id, db=db) or {}
+            turn = messages.get(turn_id)
+            if not turn or 'mergeParents' not in turn:
+                raise MergeConflict()
+            heads = parents(turn)
+            ancestry = source_ancestry(messages, heads, owner, saved_turn=turn_id)
+            await self._check_merge_files(db, messages, ancestry, owner)
+            paths = []
+            for mid in heads:
+                path = []
+                while mid is not None:
+                    item = messages[mid]
+                    content = get_output_text(item.get('output')) or item.get('content') or ''
+                    if isinstance(content, list):
+                        content = '\n'.join(
+                            str(block['text']) for block in content if isinstance(block, dict) and block.get('text')
+                        )
+                    path.append(
+                        {'id': mid, 'role': item['role'], 'content': content if isinstance(content, str) else ''}
+                    )
+                    mid = item.get('parentId')
+                paths.append(path[::-1])
+            return paths
+
     async def merge_branches(self, chat_id: str, owner: str, heads: tuple[str, str], prompt: str) -> ChatModel:
         from fastapi import HTTPException
-        from open_webui.models.files import File
 
         async with self._chat_transaction(chat_id) as (db, chat):
             if chat is None or chat.user_id != owner:
                 raise HTTPException(404, 'Chat not found.')
             messages = await ChatMessages.get_messages_map_by_chat_id(chat_id, db=db) or {}
             ancestry = source_ancestry(messages, heads, owner)
-            file_ids = set()
-            for mid in ancestry:
-                files = messages[mid].get('files') or []
-                if not isinstance(files, list):
-                    raise MergeConflict()
-                for file in files:
-                    if not isinstance(file, dict) or not isinstance(file.get('id'), str):
-                        raise MergeConflict()
-                    file_ids.add(file['id'])
-            if file_ids:
-                owned = await db.scalars(select(File.id).where(File.user_id == owner, File.id.in_(file_ids)))
-                if set(owned) != file_ids:
-                    raise MergeConflict()
+            await self._check_merge_files(db, messages, ancestry, owner)
 
             # Pin source rows in place. Existing pins survive nested merges.
             rows = await db.scalars(select(ChatMessage).where(ChatMessage.chat_id == chat_id))

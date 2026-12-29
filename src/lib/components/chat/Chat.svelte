@@ -171,6 +171,7 @@
 	import Banner from '../common/Banner.svelte';
 	import MessageInput from '$lib/components/chat/MessageInput.svelte';
 	import Messages from '$lib/components/chat/Messages.svelte';
+	import BranchMerge from './BranchMerge.svelte';
 	import Navbar from '$lib/components/chat/Navbar.svelte';
 	import ChatStatus from './ChatStatus.svelte';
 	import Sparkles from '$lib/components/layout/Sidebar/icons/Sparkles.svelte';
@@ -6813,10 +6814,24 @@
 										? 'z-0'
 										: 'z-10'}"
 								>
+									{#if $chatId && !$temporaryChat && !isShared && !generating && !runIds?.length}
+										{#key $chatId}
+											<BranchMerge
+												chatId={$chatId}
+												owner={$user?.id}
+												{history}
+												onSaved={(saved) => {
+													if (saved.id === $chatId && (!chatIdProp || chatIdProp === saved.id))
+														return loadChat(startChatLoad(), saved);
+												}}
+											/>
+										{/key}
+									{/if}
 									<MessageInput
 										{selectedMachineId}
 										machineSelectionEnabled={!machineFixed}
-										disabled={!canUseMachine}
+										disabled={!canUseMachine ||
+											!!history.messages[history.currentId ?? '']?.mergeParents}
 										placeholder={canUseMachine
 											? ''
 											: $i18n.t('This machine is offline or not shared with you')}

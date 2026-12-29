@@ -25,7 +25,7 @@ def parents(message):
     return ids
 
 
-def source_ancestry(messages, heads, owner):
+def source_ancestry(messages, heads, owner, *, saved_turn=None):
     """Validate the saved graph, including secondary edges hidden from legacy readers."""
     graph = {}
     used = set()
@@ -41,7 +41,13 @@ def source_ancestry(messages, heads, owner):
         graph[mid] = edges
         used.update(edges)
 
-    if len(set(heads)) != 2 or any(h not in graph or h in used for h in heads):
+    # A saved merge has consumed its own tips. Only allow that exact ordered pair.
+    if saved_turn is not None:
+        if graph.get(saved_turn) != list(heads) or messages[saved_turn].get('user_id') != owner:
+            raise MergeConflict()
+    elif any(h in used for h in heads):
+        raise MergeConflict()
+    if len(set(heads)) != 2 or any(h not in graph for h in heads):
         raise MergeConflict()
     try:
         TopologicalSorter(graph).prepare()

@@ -112,6 +112,22 @@ make changes. In-place edits to pinned content, removal of protected
 messages and copying revision links into another chat are rejected.
 Legacy saves may omit the new fields. The server preserves them.
 Continuation through a merge via the normal turn writer is blocked until
-both paths can be assembled and authorized for dispatch. Merge selection
-and provenance UI (#25), portable import and replay of merged graphs, and
-revision-aware edits remain separate work.
+both paths can be assembled and authorized for dispatch. Portable import and replay of merged graphs, and revision-aware
+edits remain separate work.
+
+## Choosing and revisiting branches (#25)
+
+In a saved chat you own, use the reply arrows to display the first completed
+branch. Choose **Merge branches** above the composer. Check the current
+reply, select a second tip by its text and ID, and enter a prompt. **Save
+merge** pins both paths and stores the prompt as a read-only user turn.
+There is no model request. A stale selection requires reloading and choosing
+again. A fork in a different chat is outside the selection.
+
+On the saved turn, choose **View source 1** or **View source 2**. Closing
+the dialog returns to the same merge without changing the active branch.
+Each visit requests `GET /api/v1/chats/{id}/merge/{turn_id}/sources`. The
+server resolves the two saved links in order and checks ownership, revisions,
+graph integrity and file access again. It returns two chronological lists
+of message IDs, roles and plain text along each primary path. This view
+does not open attachments, render rich content or execute tools.
