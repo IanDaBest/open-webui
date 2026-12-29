@@ -5766,7 +5766,10 @@
 		const errorMessage = getErrorMessage(error, $i18n.t('Server connection failed'));
 		responseMessage.error = {
 			content: errorMessage,
-			...(Number.isFinite(error?.retry_at) ? { retry_at: error.retry_at } : {})
+			...(Number.isFinite(error?.retry_at) ? { retry_at: error.retry_at } : {}),
+			...(['rate_limit', 'quota_exhausted'].includes(error?.provider_limit)
+				? { provider_limit: error.provider_limit }
+				: {})
 		};
 		responseMessage.done = true;
 		if (responseMessage.statusHistory) {
