@@ -5096,6 +5096,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Rīks notify vienmēr sūta uz iespējotu mērķi neatkarīgi no automātisko notikumu iestatījumiem.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Ievadītās paroles nesakrīt. Lūdzu, pārbaudiet un mēģiniet vēlreiz.",
 	"The prompt has changed. Reopen the comparison before applying.": "Uzvedne ir mainījusies. Pirms izmaiņu lietošanas atkārtoti atveriet salīdzinājumu.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Čaula un viss, kas tajā darbojas, tiks apturēti.",
 	"The URL appears once saved.": "URL parādīsies pēc saglabāšanas.",
 	"The voice model chooses when to play a gesture using its name and description.": "Balss modelis izvēlas, kad atskaņot žestu, izmantojot tā nosaukumu un aprakstu.",

@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import Info from '$lib/components/icons/Info.svelte';
 	import Markdown from './Markdown.svelte';
 
 	export let content: unknown = '';
+	export let retryAt: number | undefined = undefined;
+	const i18n = getContext<any>('i18n');
+	$: retryDate = Number.isFinite(retryAt) ? new Date(retryAt! * 1000) : null;
 
 	const getErrorMessage = (value: unknown): string => {
 		if (typeof value === 'string') {
@@ -47,5 +51,12 @@
 		class="markdown-prose min-w-0 text-[0.8125rem]! leading-5! text-base-500! dark:text-base-400! [&_p]:leading-5!"
 	>
 		<Markdown content={message} allowRemoteContent={false} editCodeBlock={false} />
+		{#if retryDate && Number.isFinite(retryDate.getTime())}
+			<p>
+				{$i18n.t('The provider asked to wait until {{time}}.', {
+					time: retryDate.toLocaleString($i18n.language)
+				})}
+			</p>
+		{/if}
 	</div>
 </div>

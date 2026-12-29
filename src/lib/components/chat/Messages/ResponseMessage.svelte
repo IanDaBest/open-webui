@@ -1055,7 +1055,10 @@
 							{/if}
 
 							{#if message?.error}
-								<Error content={message?.error?.content ?? message.content} />
+								<Error
+									content={message?.error?.content ?? message.content}
+									retryAt={message?.error?.retry_at}
+								/>
 							{/if}
 
 							{#if citationSources && (model?.info?.meta?.capabilities?.citations ?? true)}

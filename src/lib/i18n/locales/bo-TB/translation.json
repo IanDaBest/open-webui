@@ -5013,6 +5013,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "རང་འགུལ་དོན་རྐྱེན་སྒྲིག་འགོད་ཇི་ལྟར་ཡིན་ཡང་ notify ལག་ཆས་རྟག་ཏུ་སྒོ་ཕྱེ་བའི་དམིགས་སར་གཏོང་།",
 	"The passwords you entered don't quite match. Please double-check and try again.": "ཁྱེད་ཀྱིས་བཅུག་པའི་གསང་གྲངས་མི་མཐུན། བསྐྱར་དུ་ཞིབ་དཔྱད་བྱས་ནས་ཚོད་ལྟ་བྱེད་རོགས།",
 	"The prompt has changed. Reopen the comparison before applying.": "འགུལ་སློང་བསྒྱུར་ཟིན། མ་སྤྱད་གོང་བསྡུར་བ་བསྐྱར་དུ་ཁ་ཕྱེ།",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "བཀའ་བརྡའི་འགྲེལ་བཤད་ཆས་དང་དེའི་ནང་འཁོར་སྐྱོད་བྱེད་བཞིན་པ་ཚང་མ་མཚམས་འཇོག་གི་ཡོད།",
 	"The URL appears once saved.": "ཉར་ཚགས་བྱས་རྗེས་ URL འཆར།",
 	"The voice model chooses when to play a gesture using its name and description.": "སྐད་ཀྱི་དཔེ་དབྱིབས་ཀྱིས་ལག་བརྡའི་མིང་དང་འགྲེལ་བཤད་སྤྱད་ནས་ལག་བརྡ་ནམ་སྟོན་དགོས་པ་འདེམས་ཀྱི་ཡོད།",

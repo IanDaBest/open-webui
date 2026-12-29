@@ -5029,6 +5029,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Alat notifikasi selalu mengirim ke target yang diaktifkan, terlepas dari pengaturan peristiwa otomatis.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Kata sandi yang Anda masukkan tidak cocok. Silakan periksa kembali dan coba lagi.",
 	"The prompt has changed. Reopen the comparison before applying.": "Prompt telah berubah. Buka kembali perbandingan sebelum menerapkannya.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Shell dan semua yang berjalan di dalamnya akan berhenti.",
 	"The URL appears once saved.": "URL akan muncul setelah disimpan.",
 	"The voice model chooses when to play a gesture using its name and description.": "Model suara memilih kapan memutar gestur berdasarkan nama dan deskripsinya.",

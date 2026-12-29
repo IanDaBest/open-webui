@@ -5013,6 +5013,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "เครื่องมือ notify จะส่งไปยังปลายทางที่เปิดใช้งานเสมอ ไม่ว่าการตั้งค่าเหตุการณ์อัตโนมัติจะเป็นอย่างไร",
 	"The passwords you entered don't quite match. Please double-check and try again.": "รหัสผ่านที่คุณป้อนไม่ตรงกัน โปรดตรวจสอบอีกครั้งแล้วลองใหม่",
 	"The prompt has changed. Reopen the comparison before applying.": "พรอมต์มีการเปลี่ยนแปลง ให้เปิดการเปรียบเทียบอีกครั้งก่อนนำไปใช้",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Shell และทุกสิ่งที่กำลังทำงานอยู่ใน Shell จะหยุดลง",
 	"The URL appears once saved.": "URL จะปรากฏเมื่อบันทึกแล้ว",
 	"The voice model chooses when to play a gesture using its name and description.": "โมเดลเสียงจะเลือกเวลาเล่นท่าทางโดยใช้ชื่อและคำอธิบายของท่าทางนั้น",

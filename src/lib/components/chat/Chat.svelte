@@ -5764,7 +5764,10 @@
 	const handleOpenAIError = (error, responseMessage) => {
 		const responseFailed = responseMessage.done && responseMessage.error;
 		const errorMessage = getErrorMessage(error, $i18n.t('Server connection failed'));
-		responseMessage.error = { content: errorMessage };
+		responseMessage.error = {
+			content: errorMessage,
+			...(Number.isFinite(error?.retry_at) ? { retry_at: error.retry_at } : {})
+		};
 		responseMessage.done = true;
 		if (responseMessage.statusHistory) {
 			responseMessage.statusHistory = responseMessage.statusHistory.filter(

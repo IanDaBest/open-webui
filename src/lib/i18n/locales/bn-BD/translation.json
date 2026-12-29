@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "স্বয়ংক্রিয় ইভেন্টের সেটিং যাই হোক, notify টুল সব সময় সক্রিয় গন্তব্যে পাঠায়।",
 	"The passwords you entered don't quite match. Please double-check and try again.": "আপনার দেওয়া পাসওয়ার্ড দুটি মিলছে না। আবার যাচাই করে চেষ্টা করুন।",
 	"The prompt has changed. Reopen the comparison before applying.": "প্রম্পট পরিবর্তিত হয়েছে। প্রয়োগ করার আগে তুলনা আবার খুলুন।",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "শেলটি এবং এতে চলমান সবকিছু থেমে যাবে।",
 	"The URL appears once saved.": "সংরক্ষণ করলে URL দেখা যাবে।",
 	"The voice model chooses when to play a gesture using its name and description.": "ভয়েস মডেল অঙ্গভঙ্গির নাম ও বিবরণ দেখে ঠিক করে কখন সেটি চালাবে।",

@@ -5138,6 +5138,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Інструмент сповіщення завжди надсилає до увімкненої цілі, незалежно від налаштувань автоматичних подій.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Введені паролі не збігаються. Будь ласка, перевірте ще раз і спробуйте знову.",
 	"The prompt has changed. Reopen the comparison before applying.": "Промт змінився. Відкрийте порівняння знову, перш ніж застосувати зміни.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Командний рядок і все, що в ньому виконується, зупиняться.",
 	"The URL appears once saved.": "URL-адреса з'явиться після збереження.",
 	"The voice model chooses when to play a gesture using its name and description.": "Голосова модель вирішує, коли відтворити жест, на основі його назви та опису.",

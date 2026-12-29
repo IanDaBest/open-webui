@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Afecku notify yettazen yal akud ɣer yiswi yermden, akken bɣun ilin yiɣewwaren n tedyanin tiwurmanin.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Awalen uffiren i teskecmeḍ ur mwatan ara mliḥ. Ttxil-k·m, ssefqed snat n tikkal yernu ɛreḍ tikkelt nniḍen.",
 	"The prompt has changed. Reopen the comparison before applying.": "Aneftaɣ ibeddel. Ales alday n userwes send ad tesnseḍ.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Shell d wayen akk iteddun deg-s ad ḥebsen.",
 	"The URL appears once saved.": "Tansa URL ad d-tban mi ara teskelseḍ.",
 	"The voice model chooses when to play a gesture using its name and description.": "Tamudemt n taɣect tferren melmi ara teselkem taḥerkit s useqdec n yisem-is d uglam-is.",

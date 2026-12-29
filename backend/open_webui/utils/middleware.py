@@ -133,6 +133,7 @@ from open_webui.utils.misc import (
     get_output_text,
     get_paired_tool_call_ids,
     get_reasoning_details,
+    get_provider_retry_at,
     get_response_error_detail,
     get_system_message,
     get_tool_results,
@@ -5161,17 +5162,21 @@ async def streaming_chat_response_handler(response, ctx):
 
                 return error if isinstance(error, (str, dict)) else str(error)
 
-            async def emit_message_error(error_content):
+            async def emit_message_error(error_content, provider_response=None):
+                error = {'content': error_content}
+                retry_at = get_provider_retry_at(provider_response)
+                if retry_at is not None:
+                    error['retry_at'] = retry_at
                 if save_to_chat:
                     await Chats.upsert_message_to_chat_by_id_and_message_id(
                         metadata['chat_id'],
                         metadata['message_id'],
-                        {'error': {'content': error_content}},
+                        {'error': error},
                     )
                 await event_emitter(
                     {
                         'type': 'chat:message:error',
-                        'data': {'error': {'content': error_content}},
+                        'data': {'error': error},
                     }
                 )
 
@@ -6770,14 +6775,14 @@ async def streaming_chat_response_handler(response, ctx):
                             finally:
                                 log_model_usage(request, user, form_data['model'], current_usage)
                         elif getattr(res, 'status_code', 200) >= 400:
-                            await emit_message_error(get_message_error_content(get_response_error_detail(res)))
+                            await emit_message_error(get_message_error_content(get_response_error_detail(res)), res)
                             break
                         else:
                             break
                     except Exception as e:
                         error_content = get_message_error_content(e)
                         log.exception('Tool-call continuation failed: %s', error_content)
-                        await emit_message_error(error_content)
+                        await emit_message_error(error_content, e if isinstance(e, HTTPException) else None)
                         break
 
                 if DETECT_CODE_INTERPRETER:
@@ -6948,14 +6953,14 @@ async def streaming_chat_response_handler(response, ctx):
                                 finally:
                                     log_model_usage(request, user, form_data['model'], current_usage)
                             elif getattr(res, 'status_code', 200) >= 400:
-                                await emit_message_error(get_message_error_content(get_response_error_detail(res)))
+                                await emit_message_error(get_message_error_content(get_response_error_detail(res)), res)
                                 break
                             else:
                                 break
                         except Exception as e:
                             error_content = get_message_error_content(e)
                             log.exception('Code interpreter continuation failed: %s', error_content)
-                            await emit_message_error(error_content)
+                            await emit_message_error(error_content, e if isinstance(e, HTTPException) else None)
                             break
 
                 # Mark all in-progress items as completed

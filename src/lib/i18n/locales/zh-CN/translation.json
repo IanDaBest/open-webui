@@ -5026,6 +5026,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "通知工具始终发送到已启用的目标，无论自动事件设置如何。",
 	"The passwords you entered don't quite match. Please double-check and try again.": "两次输入的密码不一致。请检查并再次尝试。",
 	"The prompt has changed. Reopen the comparison before applying.": "提示词已更改。请重新打开比较后再应用。",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "此 Shell 及其中运行的所有内容都会停止。",
 	"The URL appears once saved.": "保存后显示 URL。",
 	"The voice model chooses when to play a gesture using its name and description.": "语音模型会根据手势的名称和描述来选择播放时机。",

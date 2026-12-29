@@ -5096,6 +5096,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "הכלי notify שולח תמיד ליעד מופעל, ללא קשר להגדרות האירועים האוטומטיים.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "הסיסמאות שהזנת אינן תואמות. יש לבדוק שוב ולנסות שנית.",
 	"The prompt has changed. Reopen the comparison before applying.": "ההנחיה השתנתה. יש לפתוח מחדש את ההשוואה לפני ההחלה.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "המעטפת וכל מה שפועל בה ייעצרו.",
 	"The URL appears once saved.": "כתובת ה-URL תופיע לאחר השמירה.",
 	"The voice model chooses when to play a gesture using its name and description.": "המודל הקולי בוחר מתי להפעיל מחווה לפי השם והתיאור שלה.",

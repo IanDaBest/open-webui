@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Avtomatik hadisə ayarlarından asılı olmayaraq, notify aləti həmişə aktiv hədəfə göndərir.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Daxil etdiyiniz şifrələr uyğun gəlmir. Lütfən təkrar yoxlayın və yenidən cəhd edin.",
 	"The prompt has changed. Reopen the comparison before applying.": "Göstəriş dəyişib. Tətbiq etməzdən əvvəl müqayisəni yenidən açın.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Əmr qabığı və orada işləyən hər şey dayanacaq.",
 	"The URL appears once saved.": "Yadda saxladıqdan sonra URL görünür.",
 	"The voice model chooses when to play a gesture using its name and description.": "Səs modeli jesti nə vaxt oynadacağını onun adı və təsvirinə əsasən seçir.",

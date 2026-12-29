@@ -5138,6 +5138,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Orodje za obveščanje vedno pošlje omogočenemu cilju, ne glede na nastavitve samodejnih dogodkov.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "The passwords you entered don't quite match. Please double-check and try again.",
 	"The prompt has changed. Reopen the comparison before applying.": "Poziv se je spremenil. Pred uveljavitvijo znova odprite primerjavo.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Lupina in vse, kar se izvaja v njej, se ustavita.",
 	"The URL appears once saved.": "URL se prikaže po shranjevanju.",
 	"The voice model chooses when to play a gesture using its name and description.": "Glasovni model na podlagi imena in opisa kretnje izbere, kdaj jo bo predvajal.",

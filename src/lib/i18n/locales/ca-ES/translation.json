@@ -5096,6 +5096,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "L'eina de notificació sempre envia a un objectiu activat, independentment de la configuració automàtica d'esdeveniments.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Les contrasenyes que has introduït no coincideixen. Si us plau, comprova-ho i torna-ho a intentar.",
 	"The prompt has changed. Reopen the comparison before applying.": "La indicació ha canviat. Torna a obrir la comparació abans d'aplicar.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "S'aturaran el shell i tot el que s'hi executa.",
 	"The URL appears once saved.": "L'URL apareixerà quan es desi.",
 	"The voice model chooses when to play a gesture using its name and description.": "El model de veu decideix quan reproduir un gest a partir del seu nom i la seva descripció.",

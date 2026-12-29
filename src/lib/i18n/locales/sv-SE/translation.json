@@ -5054,6 +5054,7 @@
 	"The notify tool always sends to an enabled target, regardless of automatic event settings.": "Verktyget notify skickar alltid till ett aktiverat mål, oavsett inställningarna för automatiska händelser.",
 	"The passwords you entered don't quite match. Please double-check and try again.": "Lösenorden du angav stämmer inte riktigt överens. Dubbelkolla och försök igen.",
 	"The prompt has changed. Reopen the comparison before applying.": "Prompten har ändrats. Öppna jämförelsen igen innan du verkställer.",
+	"The provider asked to wait until {{time}}.": "",
 	"The shell and everything running in it stop.": "Skalet och allt som körs i det stoppas.",
 	"The URL appears once saved.": "URL:en visas när du har sparat.",
 	"The voice model chooses when to play a gesture using its name and description.": "Röstmodellen väljer när en gest ska spelas upp utifrån dess namn och beskrivning.",
