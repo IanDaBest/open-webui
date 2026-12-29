@@ -308,6 +308,16 @@
 </script>
 
 <div id="tab-usage" class="flex h-full min-h-0 flex-col">
+	<UserSettingSection title={$i18n.t('Subscription quotas')} first className="mb-4 shrink-0">
+		<UserSettingRow label={$i18n.t('Remaining allowance and reset time')}>
+			<span class="text-xs text-base-500 dark:text-base-400">{$i18n.t('Usage unavailable')}</span>
+		</UserSettingRow>
+		<p class="text-xs text-base-500 dark:text-base-400">
+			{$i18n.t(
+				'This workspace has no supported subscription quota connection. Workspace token counts are recorded separately.'
+			)}
+		</p>
+	</UserSettingSection>
 	{#if loading}
 		<div class="flex flex-1 items-center justify-center">
 			<Spinner className="size-5" />
