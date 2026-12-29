@@ -4978,6 +4978,8 @@
 			bridge: bridgeRequest = null
 		}: { _raw?: boolean; bridge?: { userMessageId: string; modelId: string } | null } = {}
 	): Promise<BridgeSubmission> => {
+		if (history.currentId && history.messages[history.currentId]?.mergeParents)
+			return { status: 'rejected' };
 		if (embedded && onBeforeNoteSubmit) {
 			try {
 				await onBeforeNoteSubmit();
@@ -6830,8 +6832,7 @@
 									<MessageInput
 										{selectedMachineId}
 										machineSelectionEnabled={!machineFixed}
-										disabled={!canUseMachine ||
-											!!history.messages[history.currentId ?? '']?.mergeParents}
+										disabled={!canUseMachine}
 										placeholder={canUseMachine
 											? ''
 											: $i18n.t('This machine is offline or not shared with you')}

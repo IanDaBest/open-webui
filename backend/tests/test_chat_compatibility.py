@@ -460,7 +460,12 @@ def test_upgraded_chat_in_browser(chat_server, owner, tmp_path):
         page.get_by_label('Merge prompt').fill('Compare the moons.')
         page.get_by_role('button', name='Save merge').click()
         expect(page.get_by_text('Compare the moons.', exact=True)).to_be_visible()
-        page.reload()
+        for reload in (False, True):
+            if reload:
+                page.reload()
+            expect(page.get_by_role('button', name='View source 1')).to_be_visible()
+            expect(page.locator('#message-input-container')).to_have_js_property('inert', True)
+            expect(page.get_by_role('button', name='Stop', exact=True, include_hidden=True)).to_have_count(0)
         for index, tip in enumerate([ALTERNATE, FIRST], 1):
             page.get_by_role('button', name=f'View source {index}').click()
             dialog = page.get_by_role('dialog', name='Source path')
