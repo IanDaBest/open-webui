@@ -23,11 +23,15 @@ def endpoints():
             if self.path.endswith('/api/tags'):
                 models = [{'name': 'shared', 'model': 'shared'}]
                 if self.path.startswith('/unspecified/'):
-                    models = [{'name': 'unspecified', 'model': 'unspecified'}]
+                    models = [
+                        {'name': 'unspecified', 'model': 'unspecified'},
+                        {'name': 'partly classified', 'model': 'mixed'},
+                    ]
                 if self.path.startswith('/local/'):
                     models.extend(
                         [
                             {'name': 'desktop', 'model': 'desktop'},
+                            {'name': 'partly classified', 'model': 'mixed'},
                             {'name': 'proxy', 'model': 'proxy', 'remote_model': 'cloud'},
                         ]
                     )
@@ -88,6 +92,9 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         assert models['offline']['available'] is False
         assert models['desktop']['connection_type'] == 'local'
         assert models['shared']['connection_type'] == 'external'
+        assert models['unspecified']['connection_type'] == 'unknown'
+        assert models['mixed']['connection_type'] == 'unknown'
+        assert not models['mixed']['explicitly_local']
         assert models['proxy']['connection_type'] == 'external'
         assert models['hosted']['connection_type'] == 'external'
         turn = {'model': 'offline', 'stream': False, 'messages': [{'role': 'user', 'content': 'Stay local'}]}
@@ -99,7 +106,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
             data = client.get('/api/models').raise_for_status().json()['data']
             return next(row for row in data if row['id'] == 'offline')
 
-        blocked = ['hosted,desktop', 'proxy', 'shared', 'missing', 'unspecified'] if enabled else ['desktop']
+        blocked = ['hosted,desktop', 'proxy', 'shared', 'missing', 'unspecified', 'mixed'] if enabled else ['desktop']
         for model_id in blocked:
             assert select_default(model_id)['available'] is False
             result = client.post('/api/chat/completions', json=turn)
