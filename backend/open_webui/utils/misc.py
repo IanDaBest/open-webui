@@ -48,6 +48,36 @@ def merge_model_params(base: dict, override: dict) -> dict:
     return params
 
 
+def get_provider_limit(error: object) -> str | None:
+    """Recognize structured provider limit codes without interpreting error text."""
+    code = error.get('code') if isinstance(error, dict) else None
+    if code == 'rate_limit_exceeded':
+        return 'rate_limit'
+    if code == 'insufficient_quota':
+        return 'quota_exhausted'
+    return None
+
+
+def get_provider_error_metadata(response: object) -> dict:
+    """Normalize metadata for an inference call rejected with HTTP 429."""
+    if getattr(response, 'status_code', None) != 429:
+        return {}
+    if isinstance(response, HTTPException):
+        error = response.detail
+    else:
+        try:
+            error = JSONCodec.loads(response.body)
+        except (AttributeError, TypeError, ValueError):
+            error = None
+    if isinstance(error, dict) and 'error' in error:
+        error = error['error']
+    result = {'provider_limit': get_provider_limit(error) or 'rate_limit'}
+    retry_at = get_provider_retry_at(response)
+    if retry_at is not None:
+        result['retry_at'] = retry_at
+    return result
+
+
 def get_provider_retry_at(response: object, *, now: float | None = None) -> int | None:
     """Return the absolute retry time from a provider's HTTP 429 response."""
     if getattr(response, 'status_code', None) != 429:
