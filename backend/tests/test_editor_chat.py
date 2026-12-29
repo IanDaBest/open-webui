@@ -50,7 +50,10 @@ def provider(received=None):
                 self.send_header('Retry-After', retry_after)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(b'{"error":{"message":"Provider rate limit"}}')
+                error = {'message': 'Provider rate limit'}
+                if prompt == 'Retry after date':
+                    error['code'] = 'insufficient_quota'
+                self.wfile.write(json.dumps({'error': error}).encode())
                 return
             if prompt in ('Stream rate limit', 'Stream quota limit', 'Stream unrelated error'):
                 code = {
@@ -279,6 +282,9 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                     assert data['done']
                     error = data['error']
                     assert error['content'] == 'Provider rate limit'
+                    assert error['provider_limit'] == (
+                        'quota_exhausted' if text == 'Retry after date' else 'rate_limit'
+                    )
                     if text == 'Retry after delay':
                         assert started + 120 <= error['retry_at'] <= time.time() + 121
                     elif text == 'Retry after date':

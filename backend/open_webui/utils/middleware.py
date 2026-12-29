@@ -133,7 +133,8 @@ from open_webui.utils.misc import (
     get_output_text,
     get_paired_tool_call_ids,
     get_reasoning_details,
-    get_provider_retry_at,
+    get_provider_error_metadata,
+    get_provider_limit,
     get_response_error_detail,
     get_system_message,
     get_tool_results,
@@ -5163,10 +5164,7 @@ async def streaming_chat_response_handler(response, ctx):
                 return error if isinstance(error, (str, dict)) else str(error)
 
             async def emit_message_error(error_content, provider_response=None):
-                error = {'content': error_content}
-                retry_at = get_provider_retry_at(provider_response)
-                if retry_at is not None:
-                    error['retry_at'] = retry_at
+                error = {'content': error_content, **get_provider_error_metadata(provider_response)}
                 if save_to_chat:
                     await Chats.upsert_message_to_chat_by_id_and_message_id(
                         metadata['chat_id'],
@@ -5238,12 +5236,7 @@ async def streaming_chat_response_handler(response, ctx):
 
                 async def record_stream_error(error):
                     # Only the provider's explicit codes can identify a limit for recovery.
-                    code = error.get('code') if isinstance(error, dict) else None
-                    provider_limit = None
-                    if code == 'rate_limit_exceeded':
-                        provider_limit = 'rate_limit'
-                    elif code == 'insufficient_quota':
-                        provider_limit = 'quota_exhausted'
+                    provider_limit = get_provider_limit(error)
 
                     saved_error = {'content': error}
                     live_error = (

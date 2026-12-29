@@ -273,7 +273,7 @@ from open_webui.utils.middleware import (
     process_chat_response,
     publish_chat_failed_event,
 )
-from open_webui.utils.misc import get_provider_retry_at, get_response_error_detail, merge_model_params
+from open_webui.utils.misc import get_provider_error_metadata, get_response_error_detail, merge_model_params
 from open_webui.utils.model_ids import strip_provider_model_prefix
 from open_webui.utils.models import (
     check_model_access,
@@ -1713,7 +1713,7 @@ async def chat_completion(
             state = {**request.scope.get('state', {}), 'require_local_inference': True}
             request = Request({**request.scope, 'state': state}, receive=request.receive)
         error_detail = None
-        retry_at = None
+        provider_error = {}
         try:
             try:
                 target = (
@@ -1772,11 +1772,11 @@ async def chat_completion(
                 try:
                     response = await chat_completion_handler(request, form_data, user)
                 except HTTPException as error:
-                    retry_at = get_provider_retry_at(error)
+                    provider_error = get_provider_error_metadata(error)
                     raise
 
                 if isinstance(response, Response) and response.status_code >= 400:
-                    retry_at = get_provider_retry_at(response)
+                    provider_error = get_provider_error_metadata(response)
                     error_detail = get_response_error_detail(response)
                     if metadata.get('session_id') and metadata.get('chat_id'):
                         return None
@@ -1820,9 +1820,7 @@ async def chat_completion(
             finally:
                 if error_detail is not None:
                     log.error('Error processing chat payload: %s', error_detail)
-                    message_error = {'content': error_detail}
-                    if retry_at is not None:
-                        message_error['retry_at'] = retry_at
+                    message_error = {'content': error_detail, **provider_error}
                     if metadata.get('chat_id') and metadata.get('message_id'):
                         if is_saved_chat_id(metadata['chat_id']):
                             try:
