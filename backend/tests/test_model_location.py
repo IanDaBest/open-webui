@@ -22,6 +22,8 @@ def endpoints():
             models = []
             if self.path.endswith('/api/tags'):
                 models = [{'name': 'shared', 'model': 'shared'}]
+                if self.path.startswith('/redirect/'):
+                    models = [{'name': 'redirected', 'model': 'redirected'}]
                 if self.path.startswith('/unspecified/'):
                     models = [
                         {'name': 'unspecified', 'model': 'unspecified'},
@@ -42,6 +44,11 @@ def endpoints():
 
         def do_POST(self):
             dispatched.append(self.path)
+            if self.path in ('/redirect/api/chat', '/redirect/v1/chat/completions'):
+                self.send_response(307)
+                self.send_header('Location', '/local/api/chat')
+                self.end_headers()
+                return
             if self.path != '/local/api/chat':
                 self.send_error(503)
                 return
@@ -74,12 +81,19 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         'WEBUI_ADMIN_EMAIL': credentials['email'],
         'WEBUI_ADMIN_PASSWORD': credentials['password'],
         'ENABLE_OPENAI_API': 'true',
-        'OPENAI_API_BASE_URL': f'{url}/v1',
+        'OPENAI_API_BASE_URLS': f'{url}/v1;{url}/redirect/v1',
         'ENABLE_OLLAMA_API': 'true',
-        'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote;{url}/unspecified',
-        'OLLAMA_API_CONFIGS': json.dumps({'0': {'connection_type': 'local'}, '1': {'connection_type': 'external'}}),
+        'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote;{url}/unspecified;{url}/redirect',
+        'OLLAMA_API_CONFIGS': json.dumps(
+            {'0': {'connection_type': 'local'}, '1': {'connection_type': 'external'}, '3': {'connection_type': 'local'}}
+        ),
         'OPENAI_API_KEY': 'fixture',
-        'OPENAI_API_CONFIGS': json.dumps({'0': {'model_ids': ['hosted'], 'connection_type': 'external'}}),
+        'OPENAI_API_CONFIGS': json.dumps(
+            {
+                '0': {'model_ids': ['hosted'], 'connection_type': 'external'},
+                '1': {'model_ids': ['redirected-openai'], 'connection_type': 'local'},
+            }
+        ),
         'DEFAULT_MODELS': 'hosted',
         'ENABLE_CUSTOM_MODEL_FALLBACK': str(enabled),
     }
@@ -116,6 +130,16 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
 
         if not enabled:
             return
+
+        for model_id, expected_path in [
+            ('redirected', '/redirect/api/chat'),
+            ('redirected-openai', '/redirect/v1/chat/completions'),
+        ]:
+            assert select_default(model_id)['local_fallback']
+            result = client.post('/api/chat/completions', json=turn)
+            assert result.is_error
+            assert dispatched == [expected_path]
+            dispatched.clear()
 
         local = select_default('desktop')
         assert local['available'] and local['local_fallback'] and local['connection_type'] == 'local'

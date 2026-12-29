@@ -1515,7 +1515,10 @@ async def generate_chat_completion(
 
     # `relay` is closed with the response; the shared pool session never is.
     session = relay = None
+    require_local = getattr(request.state, 'require_local_inference', False)
     if tether_model is not None:
+        if require_local:
+            raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
         # Tether adds the key; the URL and key never reach this server.
         model, url, key, api_config = tether_model, tether_model['base_url'], '', {}
         session = relay = RelayClient(user.id, tether_model['service'])
@@ -1536,6 +1539,9 @@ async def generate_chat_completion(
             )
 
         url, key, api_config = await get_openai_connection(idx)
+
+    if require_local and (api_config.get('connection_type') != 'local' or model.get('pipeline')):
+        raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
 
     prefix_id = api_config.get('prefix_id', None)
     payload['model'] = strip_provider_model_prefix(payload['model'], prefix_id)
@@ -1657,7 +1663,11 @@ async def generate_chat_completion(
             cookies=cookies,
             ssl=AIOHTTP_CLIENT_SESSION_SSL,
             timeout=get_client_timeout(stream=is_streaming_request),
+            allow_redirects=not require_local,
         )
+
+        if require_local and 300 <= r.status < 400:
+            return JSONResponse(status_code=502, content={'detail': 'Local fallback provider returned a redirect.'})
 
         # Check if response is SSE
         if 'text/event-stream' in r.headers.get('Content-Type', ''):
