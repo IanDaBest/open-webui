@@ -57,3 +57,22 @@ Run `.venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py`
 with Bash and jq installed. Tests execute the workflow's shell checks
 against simulated GitHub responses and inspect the triggers and checkout
 settings. The pilot must still exercise real PR events and branch races.
+
+## Read-only planning for issue #54
+
+Use `python scripts/plan-upstream-sync.py` with authenticated GitHub CLI access
+to both registered repositories. The planner checks the target's parent
+and both default branches, captures the commit IDs, and compares those
+immutable commits. It writes a JSON plan with `skip` when the target already
+includes upstream, or `prepare` when an update needs evaluation. Preparation
+and approval are separate steps.
+
+Pass `--previous-upstream` from trusted controller state after the first run.
+The planner then checks that the current upstream still descends from the
+previous observation. Provision the daily schedule, manual dispatch and
+scoped GitHub App in the private controller repository. Keep access tokens
+and trusted state there. Recheck both live branch tips before using the plan
+to create a candidate.
+
+Run `.venv/bin/python -m pytest -q backend/tests/test_upstream_plan.py` for
+simulated GitHub responses. These cases require no credentials.

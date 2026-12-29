@@ -15,10 +15,10 @@ on:
         type: string
   push:
     branches: [main, dev]
-    paths: ['backend/**', 'extensions/vscode/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
   pull_request:
     branches: [main, dev]
-    paths: ['backend/**', 'extensions/vscode/**', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
+    paths: ['backend/**', 'extensions/vscode/**', 'scripts/plan-upstream-sync.py', 'pyproject.toml', 'uv.lock', '.github/workflows/backend.yaml', '.github/workflows/upstream-candidate.yml', '.github/workflows/release*.yml', '.github/workflows/docker.yaml']
 
 concurrency:
   group: backend-${{ inputs.sync_candidate && 'sync' || 'direct' }}-${{ github.ref }}
@@ -80,7 +80,7 @@ jobs:
         run: .venv/bin/python -m pytest -q backend/tests/test_hosted_persistence.py
 
       - name: Check upstream candidate and publication policy
-        run: .venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py
+        run: .venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py backend/tests/test_upstream_plan.py
 
       - name: Install Chromium
         run: |
