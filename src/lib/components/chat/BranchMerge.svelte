@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
 	import { getOutputText } from './Messages/structuredOutput';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { getMergeSources, mergeChatBranches } from '$lib/apis/chats';
@@ -95,18 +95,28 @@
 			busy = false;
 		}
 	}
+	let request: AbortController | undefined;
+	onDestroy(() => request?.abort());
+	function close() {
+		if (busy && !source) return;
+		request?.abort();
+		busy = false;
+		show = false;
+	}
 	async function visit(index: number) {
 		open();
 		source = index + 1;
 		busy = true;
 		path = [];
+		const controller = new AbortController();
+		request = controller;
 		try {
-			const paths = await getMergeSources(localStorage.token, chatId, first);
-			path = paths[index];
+			const paths = await getMergeSources(localStorage.token, chatId, first, controller.signal);
+			if (!controller.signal.aborted) path = paths[index];
 		} catch {
-			failed = true;
+			if (!controller.signal.aborted) failed = true;
 		} finally {
-			busy = false;
+			if (!controller.signal.aborted) busy = false;
 		}
 	}
 	const label = (m: any) =>
@@ -136,16 +146,14 @@
 		bind:show
 		size="md"
 		ariaLabel={source ? $i18n.t('Source path') : $i18n.t('Merge branches')}
-		onRequestClose={() => {
-			if (!busy) show = false;
-		}}
+		onRequestClose={close}
 	>
 		<div class="space-y-4 p-4">
 			<div class="flex items-center justify-between">
 				<h2 class="font-semibold">
 					{source ? $i18n.t('Source {{number}}', { number: source }) : $i18n.t('Merge branches')}
 				</h2>
-				<button disabled={busy} on:click={() => (show = false)}>{$i18n.t('Close')}</button>
+				<button aria-disabled={busy && !source} on:click={close}>{$i18n.t('Close')}</button>
 			</div>
 			{#if failed || first !== active?.id || (!source && second && !alternatives.some((m) => m.id === second))}
 				<p role="alert">

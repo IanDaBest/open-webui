@@ -815,12 +815,18 @@ export const mergeChatBranches = async (
 	return response.json();
 };
 
-export const getMergeSources = async (token: string, id: string, turn: string) => {
+export const getMergeSources = async (
+	token: string,
+	id: string,
+	turn: string,
+	signal: AbortSignal
+) => {
 	const response = await fetch(
 		`${WEBUI_API_BASE_URL}/chats/${encodeURIComponent(id)}/merge/${encodeURIComponent(turn)}/sources`,
 		{
 			headers: { authorization: `Bearer ${token}` },
-			cache: 'no-store'
+			cache: 'no-store',
+			signal
 		}
 	);
 	if (!response.ok) throw new Error('Sources unavailable');

@@ -466,6 +466,16 @@ def test_upgraded_chat_in_browser(chat_server, owner, tmp_path):
             expect(page.get_by_role('button', name='View source 1')).to_be_visible()
             expect(page.locator('#message-input-container')).to_have_js_property('inert', True)
             expect(page.get_by_role('button', name='Stop', exact=True, include_hidden=True)).to_have_count(0)
+        # Hold a source read open so keyboard dismissal cannot race a fast response.
+        pending = []
+        page.route(f'**/chats/{chat_id}/merge/*/sources', lambda route: pending.append(route), times=1)
+        page.get_by_role('button', name='View source 1').click()
+        dialog = page.get_by_role('dialog', name='Source path')
+        expect(dialog.get_by_role('button', name='Close', exact=True)).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        assert len(pending) == 1
+        pending[0].abort()
         for index, tip in enumerate([ALTERNATE, FIRST], 1):
             page.get_by_role('button', name=f'View source {index}').click()
             dialog = page.get_by_role('dialog', name='Source path')
