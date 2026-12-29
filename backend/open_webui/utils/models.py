@@ -68,7 +68,7 @@ async def fetch_ollama_models(request: Request, user: UserModel = None):
             'ollama': model,
             'explicitly_local': model.get('explicitly_local', False),
             'loaded': 'expires_at' in model,
-            'connection_type': model.get('connection_type', 'local'),
+            'connection_type': model.get('connection_type', 'unknown'),
             'tags': model.get('tags', []),
         }
         for model in raw_ollama_models['models']

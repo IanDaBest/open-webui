@@ -361,7 +361,8 @@ def merge_models_lists(model_lists) -> list[dict]:
                     merged[model_id]['explicitly_local'] = False
                 # Any replica may serve a request. Never describe a mixed pool as local.
                 if entry.get('connection_type') != merged[model_id].get('connection_type'):
-                    merged[model_id]['connection_type'] = 'external'
+                    locations = (entry.get('connection_type'), merged[model_id].get('connection_type'))
+                    merged[model_id]['connection_type'] = 'external' if 'external' in locations else 'unknown'
     return list(merged.values())
 
 
@@ -419,7 +420,7 @@ async def get_all_models(request: Request, user: UserModel | None = None):
         url = base_urls[idx]
         api_config = resolve_api_config(api_configs, idx, url)
 
-        connection_type = api_config.get('connection_type', 'local')
+        connection_type = api_config.get('connection_type')
         prefix_id = api_config.get('prefix_id')
         allowed_tags = api_config.get('tags', [])
         allowed_model_ids = api_config.get('model_ids', [])
@@ -434,11 +435,11 @@ async def get_all_models(request: Request, user: UserModel | None = None):
                     m['name'] = f'{prefix_id}.{m["name"]}'
             if allowed_tags:
                 m['tags'] = allowed_tags
-            m['explicitly_local'] = api_config.get('connection_type') == 'local'
             if m.get('remote_host') or m.get('remote_model'):
                 m['connection_type'] = 'external'
             else:
-                m['connection_type'] = connection_type or 'unknown'
+                m['connection_type'] = connection_type if connection_type in ('local', 'external') else 'unknown'
+            m['explicitly_local'] = m['connection_type'] == 'local'
 
     models_dict = {'models': merge_models_lists(r.get('models', []) if r else None for r in responses)}
 
