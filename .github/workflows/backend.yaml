@@ -125,7 +125,7 @@ jobs:
       - name: Run chat compatibility tests
         env:
           REQUIRE_BROWSER_TESTS: '1'
-        run: .venv/bin/python -m pytest -q -rs backend/tests/test_chat_compatibility.py backend/tests/test_editor_chat.py backend/tests/test_drive_import.py
+        run: .venv/bin/python -m pytest -q -rs backend/tests/test_chat_compatibility.py backend/tests/test_history_sync_replay.py backend/tests/test_editor_chat.py backend/tests/test_drive_import.py
 
   # ── Dockerfile lock files match the requirements files ───────────────────
   lock-check:
