@@ -1817,6 +1817,23 @@ async def chat_completion(
                 else:
                     ctx.update(form_data=form_data, metadata=metadata, events=events)
 
+                # Router responses already publish their resolved model.
+                saved_reply = ctx.get('assistant_message')
+                if saved_reply and is_saved_chat_id(metadata.get('chat_id')) and model.get('owned_by') != 'router':
+                    previous_model = saved_reply.get('selectedModelId') or saved_reply.get('model')
+                    continued_model = form_data['model']
+                    if previous_model and continued_model != previous_model:
+                        await Chats.upsert_message_to_chat_by_id_and_message_id(
+                            metadata['chat_id'],
+                            metadata['message_id'],
+                            {'selectedModelId': continued_model, 'strategy': None},
+                            touch=False,
+                        )
+                        if ctx['event_emitter']:
+                            await ctx['event_emitter'](
+                                {'type': 'chat:completion', 'data': {'selected_model_id': continued_model}}
+                            )
+
                 return await process_chat_response(response, ctx)
             except asyncio.CancelledError:
                 log.info('Chat processing was cancelled')

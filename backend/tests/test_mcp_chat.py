@@ -22,6 +22,7 @@ from starlette.routing import Route
 from webui_server import run_server, server_env
 
 MODEL = 'fixture-model'
+REPLACEMENT_MODEL = 'replacement-fixture-model'
 SERVER = 'server:mcp:weather'
 SPECS = f'/api/v1/tools/id/{SERVER}/specs'
 
@@ -47,7 +48,9 @@ def services(key, calls):
         return 'hidden'
 
     async def models(request):
-        return JSONResponse({'data': [{'id': MODEL, 'object': 'model', 'owned_by': 'fixture'}]})
+        return JSONResponse(
+            {'data': [{'id': model, 'object': 'model', 'owned_by': 'fixture'} for model in (MODEL, REPLACEMENT_MODEL)]}
+        )
 
     async def complete(request):
         body = await request.json()
@@ -55,7 +58,11 @@ def services(key, calls):
             return JSONResponse({'choices': [{'message': {'role': 'assistant', 'content': 'Fixture'}}]})
         tools = [tool['function']['name'] for tool in body.get('tools', []) if tool['type'] == 'function']
         results = [m['content'] for m in body['messages'] if m['role'] == 'tool']
-        if results and any(m['role'] == 'user' and m['content'] == 'Limit after forecast' for m in body['messages']):
+        if (
+            results
+            and body['model'] == MODEL
+            and any(m['role'] == 'user' and m['content'] == 'Limit after forecast' for m in body['messages'])
+        ):
             return JSONResponse(
                 {'error': {'message': 'Provider rate limit', 'code': 'rate_limit_exceeded'}},
                 status_code=429,
@@ -147,6 +154,10 @@ def ask(owner, client, prompt, *, files=None):
         'params': {'function_calling': 'native', 'tool_approval_mode': 'full'},
     }
     chat = owner.post('/api/chat/completions', json=payload).raise_for_status().json()['chat_id']
+    return chat, json.dumps(wait_for_reply(owner, chat, mid)['output'])
+
+
+def wait_for_reply(owner, chat, mid):
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         history = owner.get(f'/api/v1/chats/{chat}').raise_for_status().json()['chat']['history']
@@ -155,7 +166,7 @@ def ask(owner, client, prompt, *, files=None):
             break
         time.sleep(0.2)
     assert reply.get('done'), reply
-    return chat, json.dumps(reply['output'])
+    return reply
 
 
 @pytest.fixture
@@ -232,6 +243,27 @@ def test_mcp_chat(workspace):
         assert reply['error']['provider_limit'] == 'rate_limit'
         assert reply['error']['provider_model_id'] == MODEL
         assert started + 120 <= reply['error']['retry_at'] <= time.time() + 121
+        assert calls == ['Oslo', 'Invalid', 'Oslo', 'Oslo']
+        owner.post(
+            '/api/chat/completions',
+            json={
+                'model': REPLACEMENT_MODEL,
+                'stream': True,
+                'session_id': client.get_sid(),
+                'chat_id': limited_chat,
+                'id': reply['id'],
+                'assistant_message_id': reply['id'],
+                'messages': [],
+                'tool_ids': [SERVER],
+                'params': {'function_calling': 'native', 'tool_approval_mode': 'full'},
+            },
+        ).raise_for_status()
+        continued = wait_for_reply(owner, limited_chat, reply['id'])
+        assert continued['model'] == MODEL
+        assert continued['selectedModelId'] == REPLACEMENT_MODEL
+        assert not continued.get('error')
+        assert 'Oslo is sunny' in json.dumps(continued['output'])
+        assert 'Pack sunglasses' in json.dumps(continued['output'])
         assert calls == ['Oslo', 'Invalid', 'Oslo', 'Oslo']
 
 
