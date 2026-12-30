@@ -5653,9 +5653,9 @@
 				continueResponse &&
 				_chatId &&
 				$chatId === _chatId &&
-				error?.code === 'reply_in_progress'
+				(error?.code === 'reply_in_progress' || error?.code === 'reply_provider_cooldown')
 			) {
-				// Follow the existing run's events, with a reload for events we might have missed.
+				// Restore the server's current run or the saved provider limit.
 				void refreshChat();
 				return null;
 			}

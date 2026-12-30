@@ -394,9 +394,10 @@ export const generateOpenAIChatCompletion = async (
 		})
 		.catch((err) => {
 			const message = getErrorMessage(err);
+			const code = err?.detail?.code;
 			error =
-				err?.detail?.code === 'reply_in_progress'
-					? Object.assign(new Error(message), { code: 'reply_in_progress' })
+				code === 'reply_in_progress' || code === 'reply_provider_cooldown'
+					? Object.assign(new Error(message), { code })
 					: message;
 			return null;
 		});
