@@ -76,9 +76,6 @@ jobs:
       - name: Install test dependencies
         run: uv sync --locked --no-install-project
 
-      - name: Verify SQLite restart and local attachment recovery
-        run: .venv/bin/python -m pytest -q backend/tests/test_hosted_persistence.py
-
       - name: Check upstream candidate and publication policy
         run: .venv/bin/python -m pytest -q backend/tests/test_upstream_gate.py backend/tests/test_upstream_plan.py
 
@@ -97,6 +94,11 @@ jobs:
         env:
           USE_SLIM: 'true'
         run: npm exec --yes --package=node@22 -- npm run build -- --sourcemap false
+
+      - name: Verify SQLite restart and attachment recovery in a mobile viewport
+        env:
+          REQUIRE_BROWSER_TESTS: '1'
+        run: .venv/bin/python -m pytest -q backend/tests/test_hosted_persistence.py
 
       - name: Check MCP discovery, invocation and reconnect warnings
         env:
