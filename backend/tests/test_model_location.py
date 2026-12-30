@@ -23,7 +23,19 @@ def endpoints():
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({'data': [{'id': 'pipeline', 'pipeline': {'type': 'pipe'}}]}).encode())
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            'data': [
+                                {'id': 'pipeline', 'pipeline': {'type': 'pipe'}},
+                                {
+                                    'id': 'network-filter',
+                                    'pipeline': {'type': 'filter', 'pipelines': ['filtered-local'], 'priority': 0},
+                                },
+                            ]
+                        }
+                    ).encode()
+                )
                 return
             models = []
             if self.path.endswith('/api/tags'):
@@ -39,6 +51,7 @@ def endpoints():
                     models.extend(
                         [
                             {'name': 'desktop', 'model': 'desktop'},
+                            {'name': 'filtered-local', 'model': 'filtered-local'},
                             {'name': 'partly classified', 'model': 'mixed'},
                             {'name': 'proxy', 'model': 'proxy', 'remote_model': 'cloud'},
                         ]
@@ -146,6 +159,12 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
 
         if not enabled:
             return
+
+        assert select_default('filtered-local')['local_fallback']
+        denied = client.post('/api/chat/completions', json=turn)
+        assert denied.status_code == 400
+        assert denied.json()['detail'] == 'Local inference cannot use network pipeline filters.'
+        assert not dispatched
 
         for model_id, expected_path in [
             ('redirected', '/redirect/api/chat'),
