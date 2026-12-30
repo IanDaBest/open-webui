@@ -1608,10 +1608,7 @@ async def chat_completion(
                         message = await Chats.get_message_by_id_and_message_id(chat_id, assistant_message_id)
                         if not message or (message.get('user_id') or chat.user_id) != user.id:
                             raise HTTPException(status_code=403, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
-                        if any(
-                            assistant_message.get('message_id') != assistant_message_id
-                            for assistant_message in message_ids
-                        ):
+                        if len(message_ids) != 1 or message_ids[0].get('message_id') != assistant_message_id:
                             raise HTTPException(status_code=400, detail='Invalid response ID.')
                         metadata['user_message_id'] = message.get('parentId')
                     else:
@@ -1694,18 +1691,29 @@ async def chat_completion(
         if not (is_saved_chat_id(metadata.get('chat_id')) and metadata.get('assistant_message_id')):
             return
         async with Chats.edit_message_output(metadata['chat_id'], message_id) as message:
-            if message is not None:
-                # Continuations retain the original start, including approval pauses.
-                # A historical response without a recorded start remains unknown.
-                response_meta = dict(message.get('meta') or {})
-                response_meta.pop('response_ended_at', None)
-                if run_id:
-                    response_meta['run_id'] = run_id
-                message['meta'] = response_meta
-                message['done'] = False
-                message['error'] = None
-                if agent_model:
-                    message['modelName'] = agent_model['name']
+            if message is None or message.get('role') != 'assistant':
+                raise HTTPException(404, 'Assistant reply not found.')
+            # Use the saved row under the same lock as the claim. Approval resumes have
+            # already acquired their own continuation through the tool resolution endpoint.
+            if message.get('done') is False and not metadata.get('tool_approval_resume'):
+                raise HTTPException(
+                    409,
+                    {
+                        'code': 'reply_in_progress',
+                        'message': 'This reply is already running or awaiting tool approval.',
+                    },
+                )
+            # Continuations retain the original start, including approval pauses.
+            # A historical response without a recorded start remains unknown.
+            response_meta = dict(message.get('meta') or {})
+            response_meta.pop('response_ended_at', None)
+            if run_id:
+                response_meta['run_id'] = run_id
+            message['meta'] = response_meta
+            message['done'] = False
+            message['error'] = None
+            if agent_model:
+                message['modelName'] = agent_model['name']
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None):
         if fallback_model is not None and form_data['model'] == fallback_model['id']:

@@ -8,6 +8,7 @@ import queue
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -40,6 +41,21 @@ def provider(received=None):
             if received is not None:
                 received.append(body)
             prompt = body['messages'][-1]['content']
+            if any(message.get('content') == 'Race continuation' for message in body['messages']):
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+                if any(message.get('role') == 'assistant' for message in body['messages']):
+                    delta = {'choices': [{'index': 0, 'delta': {'content': ' Continued'}}]}
+                    self.wfile.write(f'data: {json.dumps(delta)}\n\n'.encode())
+                    release.wait(20)
+                else:
+                    delta = {'choices': [{'index': 0, 'delta': {'content': 'Partial checkpoint'}}]}
+                    error = {'error': {'code': 'rate_limit_exceeded', 'message': 'Provider stream failed'}}
+                    for frame in (delta, error):
+                        self.wfile.write(f'data: {json.dumps(frame)}\n\n'.encode())
+                self.wfile.write(b'data: [DONE]\n\n')
+                return
             if prompt in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
                 retry_after = {
                     'Retry after delay': '120',
@@ -346,3 +362,61 @@ def test_stream_limit_classification_preserves_partial_reply(tmp_path):
                 assert reply['error']['content']['message'] == 'Provider stream failed'
                 assert reply['error'].get('provider_limit') == expected
                 assert sum(item['messages'][-1]['content'] == prompt for item in received) == 1
+
+
+def test_only_one_client_can_continue_a_failed_reply(tmp_path):
+    credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
+    received = []
+    with provider(received) as api:
+        env = server_env(tmp_path) | {
+            'WEBUI_ADMIN_EMAIL': credentials['email'],
+            'WEBUI_ADMIN_PASSWORD': credentials['password'],
+            'ENABLE_OPENAI_API': 'true',
+            'OPENAI_API_BASE_URL': api,
+            'OPENAI_API_KEY': 'fixture',
+            'DEFAULT_MODELS': MODEL,
+        }
+        with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False, timeout=15) as owner:
+            token = owner.post('/api/v1/auths/signin', json=credentials).raise_for_status().json()['token']
+            owner.headers['Authorization'] = f'Bearer {token}'
+            chat_id = owner.post(f'{CHATS}/new', json={'chat': {'models': [MODEL]}}).raise_for_status().json()['id']
+            path = f'{CHATS}/{chat_id}'
+            with connect(url, token) as (first, events), connect(url, token) as (second, _):
+                _, reply_id, _ = send(owner, first, chat_id, None, 'Race continuation')
+                for _ in range(10):
+                    data = wait_event(events, chat_id, reply_id, 'chat:completion')
+                    if data.get('done'):
+                        break
+                else:
+                    pytest.fail('Failed reply did not finish')
+                messages = owner.get(path).raise_for_status().json()['chat']['history']['messages']
+                assert messages[reply_id]['error']['provider_limit'] == 'rate_limit'
+
+                def resume(socket):
+                    with httpx.Client(base_url=url, trust_env=False, headers=owner.headers, timeout=10) as client:
+                        return client.post(
+                            '/api/chat/completions',
+                            json={
+                                'model': MODEL,
+                                'messages': [],
+                                'stream': True,
+                                'chat_id': chat_id,
+                                'session_id': socket.get_sid(),
+                                'id': reply_id,
+                                'assistant_message_id': reply_id,
+                            },
+                        )
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(resume, (first, second)))
+                assert sorted(result.status_code for result in results) == [200, 409]
+                blocked = next(result for result in results if result.status_code == 409)
+                assert blocked.json()['detail']['code'] == 'reply_in_progress'
+                try:
+                    # Both sockets subscribe to the same saved chat. The continuation
+                    # may emit a leading snapshot before the first text delta.
+                    assert wait_event(events, chat_id, reply_id, 'response:completion')['delta'] == ' Continued'
+                    assert len(received) == 2
+                    assert 'Partial checkpoint' in json.dumps(received[1]['messages'])
+                finally:
+                    owner.post(f'{path}/runs/cancel').raise_for_status()

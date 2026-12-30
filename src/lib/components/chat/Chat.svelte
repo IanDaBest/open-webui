@@ -5649,6 +5649,16 @@
 			}
 
 			toast.error(`${errorMessage}`);
+			if (
+				continueResponse &&
+				_chatId &&
+				$chatId === _chatId &&
+				error?.code === 'reply_in_progress'
+			) {
+				// Follow the existing run's events, with a reload for events we might have missed.
+				void refreshChat();
+				return null;
+			}
 			responseMessage.error = {
 				content: error
 			};
