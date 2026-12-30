@@ -28,7 +28,7 @@ from open_webui.routers.images import (
     get_image_data,
     upload_image,
 )
-from open_webui.storage.provider import Storage
+from open_webui.storage.provider import LocalStorageProvider, Storage
 
 BASE64_IMAGE_URL_PREFIX = re.compile(r'data:image/\w+;base64,', re.IGNORECASE)
 MARKDOWN_IMAGE_URL_PATTERN = re.compile(r'!\[(.*?)\]\((.+?)\)', re.IGNORECASE)
@@ -52,7 +52,10 @@ _IMAGE_MIME_FALLBACK = {
 }
 
 
-async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
+async def get_image_base64_from_url(url: str, user=None, *, local_only: bool = False) -> Optional[str]:
+    if local_only and (url.startswith('http') or not isinstance(Storage, LocalStorageProvider)):
+        return None
+
     try:
         if url.startswith('http'):
             from open_webui.models.config import Config
