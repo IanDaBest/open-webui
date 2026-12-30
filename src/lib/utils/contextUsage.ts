@@ -3,6 +3,7 @@ import { getUsageTokenCount, isRasterImageContentType } from '$lib/utils';
 export type ContextBreakdown = { system: number; tools: number; summary: number };
 
 type ContextMessage = {
+	role?: string;
 	content?: unknown;
 	output?: unknown[];
 	tool_calls?: unknown;
@@ -187,16 +188,18 @@ export const estimateRequestTokens = (messages: ContextMessage[], system: string
 
 export const hasContextImageAttachments = (messages: ContextMessage[]): boolean => {
 	const [retainedMessages] = applyLatestSummaryCheckpoint(messages);
-	return retainedMessages.some((message) =>
-		message.files?.some((file) => {
-			if (!file || typeof file !== 'object') return false;
-			const attachment = file as { type?: unknown; content_type?: unknown };
-			return (
-				attachment.type === 'image' ||
-				(typeof attachment.content_type === 'string' &&
-					isRasterImageContentType(attachment.content_type))
-			);
-		})
+	return retainedMessages.some(
+		(message) =>
+			message.role === 'user' &&
+			message.files?.some((file) => {
+				if (!file || typeof file !== 'object') return false;
+				const attachment = file as { type?: unknown; content_type?: unknown };
+				return (
+					attachment.type === 'image' ||
+					(typeof attachment.content_type === 'string' &&
+						isRasterImageContentType(attachment.content_type))
+				);
+			})
 	);
 };
 
