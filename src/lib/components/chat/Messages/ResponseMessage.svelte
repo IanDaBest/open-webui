@@ -33,14 +33,13 @@
 		formatMessageTimestampFull,
 		removeDetails,
 		removeAllDetails,
-		isInternalMessage,
-		isRasterImageContentType
+		isInternalMessage
 	} from '$lib/utils';
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
 	import { isSavedChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { activeModelCooldowns, rankLocalContinuationModels } from '$lib/utils/chatModels';
-	import { estimateRequestTokens } from '$lib/utils/contextUsage';
+	import { estimateRequestTokens, hasContextImageAttachments } from '$lib/utils/contextUsage';
 	import { getCarriedSources } from '$lib/utils/citations';
 	import equal from 'fast-deep-equal';
 
@@ -281,13 +280,8 @@
 		)
 			return [];
 		const messages = createMessagesList(history, message.id);
-		const hasImages = messages.some((item) =>
-			item.files?.some(
-				(file) => file.type === 'image' || isRasterImageContentType(file?.content_type)
-			)
-		);
 		return rankLocalContinuationModels(availableLocalContinuationModels, {
-			hasImages,
+			hasImages: hasContextImageAttachments(messages),
 			estimatedTokens: estimateRequestTokens(messages, ''),
 			preferredIds: ($config?.default_models || $config?.fallback_default_models || '')
 				.split(',')
