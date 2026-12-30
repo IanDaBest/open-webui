@@ -274,7 +274,13 @@ from open_webui.utils.middleware import (
     process_chat_response,
     publish_chat_failed_event,
 )
-from open_webui.utils.misc import get_provider_error_metadata, get_response_error_detail, merge_model_params
+from open_webui.utils.misc import (
+    ReplyProviderCooldown,
+    check_reply_provider_cooldown,
+    get_provider_error_metadata,
+    get_response_error_detail,
+    merge_model_params,
+)
 from open_webui.utils.model_ids import strip_provider_model_prefix
 from open_webui.utils.session_records import has_pending_tool_approval
 from open_webui.utils.models import (
@@ -1698,11 +1704,12 @@ async def chat_completion(
         redis = request.app.state.redis
         ready = asyncio.Event()
         committed = False
+        saved_error = None
 
         async def run():
             await ready.wait()
             if committed:
-                return await process()
+                return await process(saved_error=saved_error)
 
         try:
             async with Chats.edit_message_output(chat_id, message_id) as message:
@@ -1722,22 +1729,8 @@ async def chat_completion(
                                 'message': 'This reply is already running or awaiting tool approval.',
                             },
                         )
-                error = message.get('error')
-                if (
-                    isinstance(error, dict)
-                    and error.get('provider_limit') in ('rate_limit', 'quota_exhausted')
-                    and error.get('provider_model_id') == target_model_id
-                    and type(error.get('retry_at')) is int
-                    and error['retry_at'] > time.time()
-                ):
-                    raise HTTPException(
-                        429,
-                        {
-                            'code': 'reply_provider_cooldown',
-                            'message': 'The provider asked to wait before retrying this model.',
-                            'retry_at': error['retry_at'],
-                        },
-                    )
+                saved_error = message.get('error')
+                check_reply_provider_cooldown(saved_error, target_model_id)
                 # Keep the original start and partial output, including approval pauses.
                 response_meta.pop('response_ended_at', None)
                 response_meta['run_id'] = run_id
@@ -1753,7 +1746,7 @@ async def chat_completion(
             # A rolled-back claim releases the waiting task without contacting a provider.
             ready.set()
 
-    async def process_chat(request, form_data, user, metadata, model, tasks=None):
+    async def process_chat(request, form_data, user, metadata, model, tasks=None, *, saved_error=None):
         if fallback_model is not None and form_data['model'] == fallback_model['id']:
             # Compare-mode runs share the original request. Scope the fallback restriction to its run.
             state = {**request.scope.get('state', {}), 'require_local_inference': True}
@@ -1796,7 +1789,7 @@ async def chat_completion(
                 if metadata.get('assistant_message_id') and not is_saved_chat_id(metadata.get('chat_id')):
                     ctx = await build_chat_response_context(request, form_data, user, model, metadata, tasks, [])
                 form_data, metadata, events, paused = await process_chat_payload(
-                    request, form_data, user, metadata, model
+                    request, form_data, user, metadata, model, saved_error=saved_error
                 )
                 if paused:
                     return {'status': True, 'chat_id': metadata.get('chat_id'), 'paused': True}
@@ -1873,6 +1866,11 @@ async def chat_completion(
                 except Exception:
                     pass
                 raise  # re-raise to ensure proper task cancellation handling
+            except ReplyProviderCooldown as error:
+                provider_error = dict(error.saved_error)
+                error_detail = provider_error.pop('content', None) or error.detail['message']
+                if not (metadata.get('session_id') and metadata.get('chat_id')):
+                    raise
             except Exception as e:
                 error_detail = e.detail if isinstance(e, HTTPException) else str(e)
                 if not (metadata.get('session_id') and metadata.get('chat_id')):

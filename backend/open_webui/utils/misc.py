@@ -48,6 +48,30 @@ def merge_model_params(base: dict, override: dict) -> dict:
     return params
 
 
+class ReplyProviderCooldown(HTTPException):
+    def __init__(self, saved_error: dict):
+        self.saved_error = saved_error
+        super().__init__(
+            429,
+            {
+                'code': 'reply_provider_cooldown',
+                'message': 'The provider asked to wait before retrying this model.',
+                'retry_at': saved_error['retry_at'],
+            },
+        )
+
+
+def check_reply_provider_cooldown(error: object, model_id: str) -> None:
+    if (
+        isinstance(error, dict)
+        and error.get('provider_limit') in ('rate_limit', 'quota_exhausted')
+        and error.get('provider_model_id') == model_id
+        and type(error.get('retry_at')) is int
+        and error['retry_at'] > time.time()
+    ):
+        raise ReplyProviderCooldown(error)
+
+
 def get_provider_limit(error: object) -> str | None:
     """Recognize structured provider limit codes without interpreting error text."""
     code = error.get('code') if isinstance(error, dict) else None
