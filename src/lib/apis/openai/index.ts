@@ -393,7 +393,11 @@ export const generateOpenAIChatCompletion = async (
 			return res.json();
 		})
 		.catch((err) => {
-			error = getErrorMessage(err);
+			const message = getErrorMessage(err);
+			error =
+				err?.detail?.code === 'reply_in_progress'
+					? Object.assign(new Error(message), { code: 'reply_in_progress' })
+					: message;
 			return null;
 		});
 
