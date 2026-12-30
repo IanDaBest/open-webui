@@ -24,7 +24,7 @@
 	import { WEBUI_BASE_URL } from '$lib/constants';
 	import { getModels } from '$lib/apis';
 	import equal from 'fast-deep-equal';
-	import { chatModelIds, modelUnavailable } from '$lib/utils/chatModels';
+	import { chatModelIds, modelContextWindow, modelUnavailable } from '$lib/utils/chatModels';
 
 	import {
 		chatId as _chatId,
@@ -447,12 +447,8 @@
 	};
 
 	// Same source as ProviderDetails.svelte.
-	const getContextWindow = (modelId: string | undefined, models: Model[]) => {
-		// Provider fields are not on the Model type.
-		const model: any = models.find((item) => item.id === modelId);
-		const value = (model?.openai ?? model)?.context_length;
-		return Number.isSafeInteger(value) && value > 0 ? value : null;
-	};
+	const getContextWindow = (modelId: string | undefined, models: Model[]) =>
+		modelContextWindow(models.find((item) => item.id === modelId));
 
 	const getContextUsage = (
 		chatHistory: typeof history,
