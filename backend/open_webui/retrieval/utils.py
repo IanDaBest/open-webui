@@ -716,13 +716,14 @@ async def query_collection(
         'rag.hybrid_bm25_weight',
         'rag.enable_hybrid_search_enriched_texts',
     )
-    if request and getattr(request.state, 'require_local_inference', False):
+    local_only = request is not None and getattr(request.state, 'require_local_inference', False)
+    if local_only:
         embedding_function = partial(request.app.state.EMBEDDING_FUNCTION, user=user, local_only=True)
 
     # When request is provided, try hybrid search + reranking if enabled
     if request and config.get('rag.enable_hybrid_search'):
         try:
-            reranking_function = await get_app_reranking_function(request.app, user)
+            reranking_function = await get_app_reranking_function(request.app, user, local_only=local_only)
             return await query_collection_with_hybrid_search(
                 collection_names=collection_names,
                 queries=queries,
@@ -1328,7 +1329,7 @@ RERANKING_CONFIG_KEYS = (
 )
 
 
-async def get_app_reranking_function(app, user=None):
+async def get_app_reranking_function(app, user=None, *, local_only=False):
     """The reranker for the stored settings, bound to user; None scores by embeddings instead.
 
     An external or Decisions reranker is built per call, so every instance follows config changes.
@@ -1339,6 +1340,9 @@ async def get_app_reranking_function(app, user=None):
         return None
 
     engine = config['rag.reranking_engine']
+    if local_only and engine in ('external', 'decisions'):
+        return None
+
     model = (config['rag.reranking_model'] or '').strip()
     url = (config['rag.external_reranker_url'] or '').strip()
     rf = app.state.rf

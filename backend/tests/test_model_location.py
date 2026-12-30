@@ -68,18 +68,24 @@ def endpoints():
                 self.send_header('Location', '/local/api/chat')
                 self.end_headers()
                 return
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             if self.path == '/embedding/v1/embeddings':
-                self.send_error(400)
-                return
-            if self.path != '/local/api/chat':
+                response = {
+                    'data': [{'index': i, 'embedding': [1.0, 0.0]} for i, _ in enumerate(body['input'])],
+                }
+            elif self.path == '/rerank':
+                response = {
+                    'results': [{'index': i, 'relevance_score': 0.9} for i, _ in enumerate(body['documents'])],
+                }
+            elif self.path == '/local/api/chat':
+                response = {
+                    'model': body['model'],
+                    'message': {'role': 'assistant', 'content': 'Local reply'},
+                    'done': True,
+                }
+            else:
                 self.send_error(503)
                 return
-            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            response = {
-                'model': body['model'],
-                'message': {'role': 'assistant', 'content': 'Local reply'},
-                'done': True,
-            }
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -97,15 +103,15 @@ def endpoints():
 
 @pytest.mark.parametrize('enabled', [False, True])
 def test_custom_model_fallback(tmp_path, endpoints, enabled):
-    url, dispatched = endpoints
+    provider_url, dispatched = endpoints
     credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
     env = server_env(tmp_path) | {
         'WEBUI_ADMIN_EMAIL': credentials['email'],
         'WEBUI_ADMIN_PASSWORD': credentials['password'],
         'ENABLE_OPENAI_API': 'true',
-        'OPENAI_API_BASE_URLS': f'{url}/v1;{url}/redirect/v1;{url}/pipeline/v1',
+        'OPENAI_API_BASE_URLS': f'{provider_url}/v1;{provider_url}/redirect/v1;{provider_url}/pipeline/v1',
         'ENABLE_OLLAMA_API': 'true',
-        'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote;{url}/unspecified;{url}/redirect',
+        'OLLAMA_BASE_URLS': f'{provider_url}/local;{provider_url}/remote;{provider_url}/unspecified;{provider_url}/redirect',
         'OLLAMA_API_CONFIGS': json.dumps(
             {'0': {'connection_type': 'local'}, '1': {'connection_type': 'external'}, '3': {'connection_type': 'local'}}
         ),
@@ -122,7 +128,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         'ENABLE_WEB_SEARCH': 'true',
         'ENABLE_RETRIEVAL_QUERY_GENERATION': 'false',
         'EMBEDDING_ENGINE': 'openai',
-        'EMBEDDING_OPENAI_API_BASE_URL': f'{url}/embedding/v1',
+        'EMBEDDING_OPENAI_API_BASE_URL': f'{provider_url}/embedding/v1',
         'EMBEDDING_OPENAI_API_KEY': 'fixture',
         'RAG_EMBEDDING_MODEL': 'embedding-fixture',
     }
@@ -256,6 +262,36 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         )
         assert inline.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
         assert dispatched == ['/local/api/chat']
+
+        collection = (
+            client.post(
+                '/api/v1/retrieval/process/text',
+                json={'name': 'notes', 'content': 'Stay local with the attached notes.'},
+            )
+            .raise_for_status()
+            .json()['collection_name']
+        )
+        client.post(
+            '/api/v1/retrieval/config/update',
+            json={
+                'ENABLE_RAG_HYBRID_SEARCH': True,
+                'HYBRID_BM25_WEIGHT': 1,
+                'RAG_RERANKING_ENGINE': 'external',
+                'RAG_RERANKING_MODEL': 'reranking-fixture',
+                'RAG_EXTERNAL_RERANKER_URL': f'{provider_url}/rerank',
+            },
+        ).raise_for_status()
+        dispatched.clear()
+
+        hybrid_turn = {**turn, 'files': [{'type': 'text', 'collection_name': collection}]}
+        restricted = client.post('/api/chat/completions', json=hybrid_turn)
+        assert restricted.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/local/api/chat']
+        dispatched.clear()
+
+        ordinary = client.post('/api/chat/completions', json={**hybrid_turn, 'model': 'desktop'})
+        assert ordinary.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/rerank', '/local/api/chat']
 
 
 def test_disconnect_keeps_selection(tmp_path):
