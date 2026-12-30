@@ -556,8 +556,10 @@ def get_embedding_function_by_config(config: dict, ef):
 def get_app_embedding_function(app):
     """Embeds with the stored settings at call time, so every instance follows config changes."""
 
-    async def embedding_function(query, prefix=None, user=None):
+    async def embedding_function(query, prefix=None, user=None, *, local_only=False):
         config = await Config.get_many(*EMBEDDING_CONFIG_KEYS)
+        if local_only and config['rag.embedding_engine'] != '':
+            raise HTTPException(400, 'Local inference requires an in-process embedding model for retrieval.')
         return await get_embedding_function_by_config(config, app.state.ef)(query, prefix, user)
 
     return embedding_function

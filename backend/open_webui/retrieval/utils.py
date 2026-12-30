@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import time
+from functools import partial
 from typing import Awaitable, Optional, Union
 from urllib.parse import quote
 
@@ -715,6 +716,9 @@ async def query_collection(
         'rag.hybrid_bm25_weight',
         'rag.enable_hybrid_search_enriched_texts',
     )
+    if request and getattr(request.state, 'require_local_inference', False):
+        embedding_function = partial(request.app.state.EMBEDDING_FUNCTION, user=user, local_only=True)
+
     # When request is provided, try hybrid search + reranking if enabled
     if request and config.get('rag.enable_hybrid_search'):
         try:

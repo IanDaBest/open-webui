@@ -68,6 +68,9 @@ def endpoints():
                 self.send_header('Location', '/local/api/chat')
                 self.end_headers()
                 return
+            if self.path == '/embedding/v1/embeddings':
+                self.send_error(400)
+                return
             if self.path != '/local/api/chat':
                 self.send_error(503)
                 return
@@ -117,6 +120,11 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         'DEFAULT_MODELS': 'hosted',
         'ENABLE_CUSTOM_MODEL_FALLBACK': str(enabled),
         'ENABLE_WEB_SEARCH': 'true',
+        'ENABLE_RETRIEVAL_QUERY_GENERATION': 'false',
+        'EMBEDDING_ENGINE': 'openai',
+        'EMBEDDING_OPENAI_API_BASE_URL': f'{url}/embedding/v1',
+        'EMBEDDING_OPENAI_API_KEY': 'fixture',
+        'RAG_EMBEDDING_MODEL': 'embedding-fixture',
     }
     with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False) as client:
         client.post('/api/v1/auths/signin', json=credentials).raise_for_status()
@@ -212,6 +220,18 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         result = client.post('/api/chat/completions', json=turn)
         assert dispatched == ['/local/api/chat'], result.text
         assert result.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        dispatched.clear()
+
+        attachment = {'type': 'text', 'collection_name': 'fixture-attachment'}
+        attachment_turn = {**turn, 'files': [attachment]}
+        restricted = client.post('/api/chat/completions', json=attachment_turn)
+        assert restricted.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/local/api/chat']
+        dispatched.clear()
+
+        ordinary = client.post('/api/chat/completions', json={**attachment_turn, 'model': 'desktop'})
+        assert ordinary.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/embedding/v1/embeddings', '/local/api/chat']
         dispatched.clear()
 
         inline = client.post(
