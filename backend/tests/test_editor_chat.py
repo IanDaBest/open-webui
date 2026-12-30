@@ -402,6 +402,9 @@ def test_only_one_client_can_continue_a_failed_reply(tmp_path, interrupted):
                         assert time.monotonic() < deadline
                         time.sleep(0.1)
 
+                future_models = ['future-turn-model', MODEL]
+                owner.post(path, json={'chat': {'models': future_models}}).raise_for_status()
+
                 def resume(socket):
                     with httpx.Client(base_url=url, trust_env=False, headers=owner.headers, timeout=10) as client:
                         return client.post(
@@ -428,5 +431,6 @@ def test_only_one_client_can_continue_a_failed_reply(tmp_path, interrupted):
                     assert wait_event(events, chat_id, reply_id, 'response:completion')['delta'] == ' Continued'
                     assert len(received) == 2
                     assert 'Partial checkpoint' in json.dumps(received[1]['messages'])
+                    assert owner.get(path).raise_for_status().json()['chat']['models'] == future_models
                 finally:
                     owner.post(f'{path}/runs/cancel').raise_for_status()
