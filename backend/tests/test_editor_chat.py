@@ -6,10 +6,11 @@ import json
 import os
 import queue
 import secrets
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -364,7 +365,8 @@ def test_stream_limit_classification_preserves_partial_reply(tmp_path):
                 assert sum(item['messages'][-1]['content'] == prompt for item in received) == 1
 
 
-def test_only_one_client_can_continue_a_failed_reply(tmp_path):
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_only_one_client_can_continue_a_failed_reply(tmp_path, interrupted):
     credentials = {'email': 'owner@example.test', 'password': secrets.token_urlsafe(24)}
     received = []
     with provider(received) as api:
@@ -391,6 +393,14 @@ def test_only_one_client_can_continue_a_failed_reply(tmp_path):
                     pytest.fail('Failed reply did not finish')
                 messages = owner.get(path).raise_for_status().json()['chat']['history']['messages']
                 assert messages[reply_id]['error']['provider_limit'] == 'rate_limit'
+                if interrupted:
+                    # Model a previous worker that stopped without finalizing the saved row.
+                    with closing(sqlite3.connect(tmp_path / 'webui.db')) as db, db:
+                        db.execute('UPDATE chat_message SET done = 0 WHERE id = ?', (f'{chat_id}-{reply_id}',))
+                    deadline = time.monotonic() + 10
+                    while owner.get(f'{path}/runs').raise_for_status().json()['run_ids']:
+                        assert time.monotonic() < deadline
+                        time.sleep(0.1)
 
                 def resume(socket):
                     with httpx.Client(base_url=url, trust_env=False, headers=owner.headers, timeout=10) as client:

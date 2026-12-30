@@ -11,6 +11,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import partial
 from uuid import uuid4
 
 import aiohttp
@@ -275,6 +276,7 @@ from open_webui.utils.middleware import (
 )
 from open_webui.utils.misc import get_provider_error_metadata, get_response_error_detail, merge_model_params
 from open_webui.utils.model_ids import strip_provider_model_prefix
+from open_webui.utils.session_records import has_pending_tool_approval
 from open_webui.utils.models import (
     check_model_access,
     get_all_base_models,
@@ -1686,34 +1688,52 @@ async def chat_completion(
             detail=str(e),
         )
 
-    async def continue_assistant_message(message_id, run_id):
-        """Mark a continued assistant message as running under its new run, before the run starts."""
-        if not (is_saved_chat_id(metadata.get('chat_id')) and metadata.get('assistant_message_id')):
-            return
-        async with Chats.edit_message_output(metadata['chat_id'], message_id) as message:
-            if message is None or message.get('role') != 'assistant':
-                raise HTTPException(404, 'Assistant reply not found.')
-            # Use the saved row under the same lock as the claim. Approval resumes have
-            # already acquired their own continuation through the tool resolution endpoint.
-            if message.get('done') is False and not metadata.get('tool_approval_resume'):
-                raise HTTPException(
-                    409,
-                    {
-                        'code': 'reply_in_progress',
-                        'message': 'This reply is already running or awaiting tool approval.',
-                    },
-                )
-            # Continuations retain the original start, including approval pauses.
-            # A historical response without a recorded start remains unknown.
-            response_meta = dict(message.get('meta') or {})
-            response_meta.pop('response_ended_at', None)
-            if run_id:
+    async def schedule_saved_continuation(process, run_metadata):
+        """Reserve the live run under the chat lock, then start inference after commit."""
+        chat_id = run_metadata['chat_id']
+        message_id = run_metadata['message_id']
+        run_id = run_metadata['run_id']
+        redis = request.app.state.redis
+        ready = asyncio.Event()
+        committed = False
+
+        async def run():
+            await ready.wait()
+            if committed:
+                return await process()
+
+        try:
+            async with Chats.edit_message_output(chat_id, message_id) as message:
+                if message is None or message.get('role') != 'assistant':
+                    raise HTTPException(404, 'Assistant reply not found.')
+                response_meta = dict(message.get('meta') or {})
+                if not metadata.get('tool_approval_resume'):
+                    prior_run = response_meta.get('run_id')
+                    running = message.get('done') is False and prior_run in await list_run_ids_by_item_id(
+                        redis, chat_id
+                    )
+                    if running or has_pending_tool_approval(message.get('output')):
+                        raise HTTPException(
+                            409,
+                            {
+                                'code': 'reply_in_progress',
+                                'message': 'This reply is already running or awaiting tool approval.',
+                            },
+                        )
+                # Keep the original start and partial output, including approval pauses.
+                response_meta.pop('response_ended_at', None)
                 response_meta['run_id'] = run_id
-            message['meta'] = response_meta
-            message['done'] = False
-            message['error'] = None
-            if agent_model:
-                message['modelName'] = agent_model['name']
+                message['meta'] = response_meta
+                message['done'] = False
+                message['error'] = None
+                if agent_model:
+                    message['modelName'] = agent_model['name']
+                pending = await create_run(redis, run(), id=chat_id, run_id=run_id)
+            committed = True
+            return pending
+        finally:
+            # A rolled-back claim releases the waiting task without contacting a provider.
+            ready.set()
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None):
         if fallback_model is not None and form_data['model'] == fallback_model['id']:
@@ -1943,9 +1963,6 @@ async def chat_completion(
                 'run_id': assistant_message['meta']['run_id'],
             }
 
-            # New replies were saved with their run; a continuation is saved before its run starts.
-            await continue_assistant_message(assistant_message_id, assistant_message['meta']['run_id'])
-
             # Per-model form_data: own model
             model_form_data = {
                 **form_data,
@@ -1958,7 +1975,8 @@ async def chat_completion(
 
             # Only the first model runs chat-level background tasks;
             # subsequent models only run follow-ups.
-            process = process_chat(
+            process = partial(
+                process_chat,
                 request,
                 model_form_data,
                 user,
@@ -1971,17 +1989,22 @@ async def chat_completion(
                 }
                 or None,
             )
-            if is_internal:
-                subagent_results.append(await process)
+            if is_saved_chat_id(chat_id) and metadata.get('assistant_message_id'):
+                run_id, task = await schedule_saved_continuation(process, per_model_metadata)
+            elif is_internal:
+                subagent_results.append(await process())
                 continue
-
-            run_id, task = await create_run(
-                request.app.state.redis,
-                process,
-                id=chat_id,
-                run_id=per_model_metadata['run_id'],
-            )
-            chat_runs[run_id] = task
+            else:
+                run_id, task = await create_run(
+                    request.app.state.redis,
+                    process(),
+                    id=chat_id,
+                    run_id=per_model_metadata['run_id'],
+                )
+            if is_internal:
+                subagent_results.append(await task)
+            else:
+                chat_runs[run_id] = task
 
         if is_internal:
             return {
@@ -2014,8 +2037,11 @@ async def chat_completion(
         # Legacy/direct: single model, synchronous
         metadata['message_id'] = message_ids[0]['message_id']
         try:
-            if metadata['message_id']:
-                await continue_assistant_message(metadata['message_id'], message_ids[0]['meta'].get('run_id'))
+            if is_saved_chat_id(metadata.get('chat_id')) and metadata.get('assistant_message_id'):
+                metadata['run_id'] = str(uuid4())
+                process = partial(process_chat, request, form_data, user, metadata, model, tasks)
+                _, task = await schedule_saved_continuation(process, metadata)
+                return await task
             return await process_chat(request, form_data, user, metadata, model, tasks)
         except HTTPException:
             raise
