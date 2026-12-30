@@ -120,6 +120,7 @@ from open_webui.utils.memory import (
     review_memory_after_turn,
 )
 from open_webui.utils.misc import (
+    ReplyProviderCooldown,
     add_or_update_system_message,
     add_or_update_user_message,
     check_reply_provider_cooldown,
@@ -5167,7 +5168,13 @@ async def streaming_chat_response_handler(response, ctx):
                 return error if isinstance(error, (str, dict)) else str(error)
 
             async def emit_message_error(error_content, provider_response=None, *, model_id=None):
-                error = {'content': error_content, **get_provider_error_metadata(provider_response, model_id=model_id)}
+                if isinstance(provider_response, ReplyProviderCooldown):
+                    error = {'content': provider_response.detail['message'], **provider_response.saved_error}
+                else:
+                    error = {
+                        'content': error_content,
+                        **get_provider_error_metadata(provider_response, model_id=model_id),
+                    }
                 if save_to_chat:
                     await Chats.upsert_message_to_chat_by_id_and_message_id(
                         metadata['chat_id'],

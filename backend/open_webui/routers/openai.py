@@ -46,7 +46,12 @@ from open_webui.utils.audit import set_audit_model
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.headers import bearer_auth_header, get_headers_and_cookies, include_user_info_headers
 from open_webui.utils.json_codec import JSONCodec
-from open_webui.utils.misc import convert_logit_bias_input_to_json, get_provider_function, merge_tool_call_batches
+from open_webui.utils.misc import (
+    check_reply_quota_pool,
+    convert_logit_bias_input_to_json,
+    get_provider_function,
+    merge_tool_call_batches,
+)
 from open_webui.utils.model_ids import strip_provider_model_prefix
 from open_webui.utils.payload import (
     apply_model_params_to_body_openai,
@@ -1543,6 +1548,19 @@ async def generate_chat_completion(
     if require_local and (api_config.get('connection_type') != 'local' or model.get('pipeline')):
         raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
 
+    # This is an administrator-defined group label, never a credential or a provider-supplied value.
+    configured_pool = api_config.get('quota_pool')
+    quota_pool = configured_pool.strip() if isinstance(configured_pool, str) and len(configured_pool) <= 128 else ''
+    if api_config.get('connection_type') == 'local':
+        quota_pool = ''
+    check_reply_quota_pool(getattr(request.state, 'reply_provider_cooldowns', {}), quota_pool)
+
+    def provider_error_response(status, content, headers):
+        response = JSONResponse(status_code=status, content=content, headers=headers)
+        if status == 429 and quota_pool:
+            response.provider_quota_pool = quota_pool
+        return response
+
     prefix_id = api_config.get('prefix_id', None)
     payload['model'] = strip_provider_model_prefix(payload['model'], prefix_id)
 
@@ -1690,7 +1708,7 @@ async def generate_chat_completion(
                         requested_model=requested_model,
                         upstream_error=error_json,
                     )
-                    return JSONResponse(status_code=r.status, content=error_json, headers=retry_headers)
+                    return provider_error_response(r.status, error_json, retry_headers)
                 except JSONCodec.JSONDecodeError:
                     await publish_model_provider_request_failed(
                         request,
@@ -1734,7 +1752,7 @@ async def generate_chat_completion(
                     upstream_error=response,
                 )
                 if isinstance(response, (dict, list)):
-                    return JSONResponse(status_code=r.status, content=response, headers=retry_headers)
+                    return provider_error_response(r.status, response, retry_headers)
                 else:
                     return PlainTextResponse(status_code=r.status, content=response, headers=retry_headers)
 

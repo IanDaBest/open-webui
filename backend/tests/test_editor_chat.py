@@ -291,6 +291,7 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
             'ENABLE_OPENAI_API': 'true',
             'OPENAI_API_BASE_URL': api,
             'OPENAI_API_KEY': 'fixture',
+            'OPENAI_API_CONFIGS': json.dumps({'0': {'quota_pool': 'fixture-subscription'}}),
             'DEFAULT_MODELS': MODEL,
         }
         with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False, timeout=15) as client:
@@ -325,6 +326,7 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                         'quota_exhausted' if text == 'Retry after date' else 'rate_limit'
                     )
                     if text == 'Retry after delay':
+                        assert 'provider_quota_pool' not in error
                         assert started + 120 <= error['retry_at'] <= time.time() + 121
                         continuation = {
                             'model': MODEL,
@@ -355,6 +357,7 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                         error = second_error
                     elif text == 'Retry after date':
                         assert error['retry_at'] == 4102444800
+                        assert error['provider_quota_pool'] == 'fixture-subscription'
                         continuation = {
                             'model': router_id,
                             'messages': [],
@@ -374,6 +377,10 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                         assert blocked.status_code == 429
                         assert blocked.json()['detail']['code'] == 'reply_provider_cooldown'
                         assert blocked.json()['detail']['retry_at'] == error['retry_at']
+                        same_pool = client.post('/api/chat/completions', json=continuation | {'model': SECOND_MODEL})
+                        assert same_pool.status_code == 429
+                        assert same_pool.json()['detail']['code'] == 'reply_provider_cooldown'
+                        assert same_pool.json()['detail']['retry_at'] == error['retry_at']
                     else:
                         assert 'retry_at' not in error
                     expected[chat_id, reply_id] = error

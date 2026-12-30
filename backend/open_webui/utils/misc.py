@@ -77,6 +77,22 @@ def check_reply_provider_cooldown(error: object) -> None:
         raise ReplyProviderCooldown(error)
 
 
+def check_reply_quota_pool(cooldowns: dict, quota_pool: str) -> None:
+    if quota_pool:
+        check_reply_provider_cooldown(
+            max(
+                (
+                    error
+                    for error in cooldowns.values()
+                    if error.get('provider_limit') == 'quota_exhausted'
+                    and error.get('provider_quota_pool') == quota_pool
+                ),
+                key=lambda error: error['retry_at'],
+                default=None,
+            )
+        )
+
+
 def get_provider_limit(error: object) -> str | None:
     """Recognize structured provider limit codes without interpreting error text."""
     code = error.get('code') if isinstance(error, dict) else None
@@ -106,6 +122,9 @@ def get_provider_error_metadata(response: object, *, model_id: str | None = None
     retry_at = get_provider_retry_at(response)
     if retry_at is not None:
         result['retry_at'] = retry_at
+        quota_pool = getattr(response, 'provider_quota_pool', None)
+        if result['provider_limit'] == 'quota_exhausted' and quota_pool:
+            result['provider_quota_pool'] = quota_pool
     return result
 
 
