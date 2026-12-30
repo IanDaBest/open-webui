@@ -27,6 +27,23 @@ export function modelUnavailable(models: CatalogModel[], id: string): boolean {
 	return !model || model.available === false;
 }
 
+export function activeModelCooldowns(error: unknown, history: unknown, now: number) {
+	const deadlines = new Map<string, number>();
+	for (const entry of [...(Array.isArray(history) ? history : []), error]) {
+		if (
+			entry &&
+			['rate_limit', 'quota_exhausted'].includes(entry.provider_limit) &&
+			typeof entry.provider_model_id === 'string' &&
+			entry.provider_model_id &&
+			Number.isInteger(entry.retry_at) &&
+			entry.retry_at * 1000 > now
+		) {
+			deadlines.set(entry.provider_model_id, entry.retry_at * 1000);
+		}
+	}
+	return deadlines;
+}
+
 // Register the selector's dynamic labels with i18next-parser.
 // t('Local')
 // t('Remote')

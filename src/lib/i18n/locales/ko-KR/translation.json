@@ -2145,6 +2145,7 @@
 	"Lifetime tokens": "누적 토큰 수",
 	"Lift List": "리스트 올리기",
 	"Light": "라이트",
+	"Limit reported by {{model}}": "",
 	"Lines containing changed text": "변경된 텍스트가 포함된 줄",
 	"Link copied to clipboard": "링크가 클립보드에 복사되었습니다",
 	"Link is required": "링크가 필요합니다",
