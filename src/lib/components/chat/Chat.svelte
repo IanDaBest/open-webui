@@ -5417,11 +5417,13 @@
 			messageIdsList,
 			regenerationPrompt,
 			regenerationMessageId,
+			localContinuation = false,
 			continueResponse = false
 		}: {
 			messageIdsList?: Array<{ model_id: string; message_id: string }>;
 			regenerationPrompt?: string | null;
 			regenerationMessageId?: string | null;
+			localContinuation?: boolean;
 			continueResponse?: boolean;
 		} = {}
 	) => {
@@ -5618,6 +5620,7 @@
 				...(regenerationPrompt ? { regeneration_prompt: regenerationPrompt } : {}),
 				...(regenerationMessageId ? { regeneration_message_id: regenerationMessageId } : {}),
 				...(continueResponse ? { assistant_message_id: responseMessageId } : {}),
+				...(localContinuation ? { local_continuation: true } : {}),
 
 				background_tasks: {
 					...(!$temporaryChat &&
@@ -5653,7 +5656,9 @@
 				continueResponse &&
 				_chatId &&
 				$chatId === _chatId &&
-				(error?.code === 'reply_in_progress' || error?.code === 'reply_provider_cooldown')
+				(localContinuation ||
+					error?.code === 'reply_in_progress' ||
+					error?.code === 'reply_provider_cooldown')
 			) {
 				// Restore the server's current run or the saved provider limit.
 				void refreshChat();
@@ -5929,14 +5934,16 @@
 		}
 	};
 
-	const continueResponse = async (message) => {
+	const continueResponse = async (message, localModelId?: string) => {
 		console.log('continueResponse');
 		const _chatId = JSON.parse(JSON.stringify($chatId));
 
 		if (history.messages[message.id].done == true) {
 			const responseMessage = history.messages[message.id];
 			const model = ($models ?? [])
-				.filter((m) => m.id === (responseMessage?.selectedModelId ?? responseMessage.model))
+				.filter(
+					(m) => m.id === (localModelId ?? responseMessage.selectedModelId ?? responseMessage.model)
+				)
 				.at(0);
 
 			if (model) {
@@ -5951,7 +5958,7 @@
 					history,
 					responseMessage.id,
 					_chatId,
-					{ continueResponse: true }
+					{ continueResponse: true, localContinuation: !!localModelId }
 				);
 			} else {
 				toast.error($i18n.t('Model not found'));
