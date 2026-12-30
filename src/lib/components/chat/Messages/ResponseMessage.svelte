@@ -260,16 +260,8 @@
 		(candidate) =>
 			candidate.id !== limitedModelId &&
 			!cooldowns.has(candidate.id) &&
-			candidate.available !== false &&
-			!candidate.local_fallback &&
 			!candidate.info?.meta?.hidden &&
-			candidate.connection_type === 'local' &&
-			(candidate.owned_by === 'openai' ||
-				(candidate.owned_by === 'ollama' &&
-					!candidate.ollama?.remote_host &&
-					!candidate.ollama?.remote_model)) &&
-			!('pipe' in candidate && candidate.pipe) &&
-			!('pipeline' in candidate && candidate.pipeline)
+			candidate.verified_local === true
 	);
 	$: localContinuationModels = (() => {
 		if (

@@ -943,6 +943,10 @@ async def get_models(
             )
         except Exception as exc:
             log.debug('Agent discovery unavailable: %s', type(exc).__name__)
+    models = [
+        {**model, 'verified_local': not model.get('local_fallback') and is_verified_local_model(model)}
+        for model in models
+    ]
     try:
         return JSONResponse({'data': models})
     except (TypeError, ValueError):

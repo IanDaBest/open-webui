@@ -119,6 +119,10 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         assert models['proxy']['connection_type'] == 'external'
         assert models['hosted']['connection_type'] == 'external'
         assert models['pipeline']['connection_type'] == 'local' and models['pipeline']['pipeline']
+        assert models['desktop']['verified_local'] is True
+        assert models['redirected-openai']['verified_local'] is True
+        for model_id in ('offline', 'pipeline', 'hosted', 'proxy', 'mixed', 'unspecified'):
+            assert models[model_id]['verified_local'] is False
         turn = {'model': 'offline', 'stream': False, 'messages': [{'role': 'user', 'content': 'Stay local'}]}
         settings = client.get('/api/v1/configs/models').raise_for_status().json()
 
@@ -155,6 +159,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
 
         local = select_default('desktop')
         assert local['available'] and local['local_fallback'] and local['connection_type'] == 'local'
+        assert local['verified_local'] is False
         result = client.post('/api/chat/completions', json=turn)
         assert dispatched == ['/local/api/chat'], result.text
         assert result.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
