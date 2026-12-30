@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chatModelIds, executionLabel, modelUnavailable } from './chatModels';
+import { activeModelCooldowns, chatModelIds, executionLabel, modelUnavailable } from './chatModels';
 
 const cloud = { id: 'cloud', connection_type: 'external' };
 const local = { id: 'desktop', connection_type: 'local' };
@@ -33,4 +33,25 @@ it('distinguishes a local fallback from an unavailable or remote model', () => {
 	expect(executionLabel(fallback)).toBe('Local fallback');
 	expect(executionLabel({ ...fallback, available: false })).toBe('Unavailable');
 	expect(executionLabel({ ...cloud, local_fallback: true })).toBe('Remote');
+});
+
+it('expires per-model retry deadlines and ignores unstructured provider errors', () => {
+	const limit = (model: string, retryAt: number) => ({
+		provider_model_id: model,
+		provider_limit: 'rate_limit',
+		retry_at: retryAt
+	});
+	const history = [
+		limit('first', 10),
+		limit('second', 12),
+		{ ...limit('unknown', 80), provider_limit: null }
+	];
+	expect([...activeModelCooldowns(limit('second', 15), history, 9000)]).toEqual([
+		['first', 10000],
+		['second', 15000]
+	]);
+	expect([...activeModelCooldowns(limit('second', 15), history, 10000)]).toEqual([
+		['second', 15000]
+	]);
+	expect(activeModelCooldowns(limit('second', 15), history, 15000).size).toBe(0);
 });

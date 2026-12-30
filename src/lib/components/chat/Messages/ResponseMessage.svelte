@@ -38,6 +38,7 @@
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
 	import { isSavedChatId, isTemporaryChatId } from '$lib/utils/chatId';
+	import { activeModelCooldowns } from '$lib/utils/chatModels';
 	import { getCarriedSources } from '$lib/utils/citations';
 	import equal from 'fast-deep-equal';
 
@@ -232,9 +233,32 @@
 	$: responseTimestamp = message?.meta?.response_ended_at ?? message?.timestamp;
 	let localModelId = '';
 	$: limitedModelId = message?.error?.provider_model_id;
+	$: limitedModel = ($models ?? []).find((candidate) => candidate.id === limitedModelId);
+	$: limitedModelName = limitedModel
+		? resolveLocalizedModelName(limitedModel, $i18n.language)
+		: limitedModelId;
+	let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+	let cooldowns = new Map<string, number>();
+	$: updateCooldowns(message?.error, message?.meta?.provider_cooldowns);
+	$: continueModelCoolingDown = cooldowns.has(message?.selectedModelId ?? message?.model);
+
+	function updateCooldowns(error: unknown, history: unknown) {
+		clearTimeout(cooldownTimer);
+		const now = Date.now();
+		cooldowns = activeModelCooldowns(error, history, now);
+		if (typeof window !== 'undefined' && cooldowns.size) {
+			const nextDeadline = Math.min(...cooldowns.values());
+			cooldownTimer = setTimeout(
+				() => updateCooldowns(error, history),
+				Math.min(nextDeadline - now, 2147483647)
+			);
+		}
+	}
+
 	$: localContinuationModels = ($models ?? []).filter(
 		(candidate) =>
 			candidate.id !== limitedModelId &&
+			!cooldowns.has(candidate.id) &&
 			candidate.available !== false &&
 			!candidate.local_fallback &&
 			!candidate.info?.meta?.hidden &&
@@ -762,6 +786,7 @@
 
 	onDestroy(() => {
 		clearInterval(getVoicesLoop);
+		clearTimeout(cooldownTimer);
 
 		if (buttonsContainerElement) {
 			buttonsContainerElement.removeEventListener('wheel', buttonsWheelHandler);
@@ -1077,6 +1102,7 @@
 								<Error
 									content={message?.error?.content ?? message.content}
 									providerLimit={message?.error?.provider_limit}
+									providerModelName={limitedModelName}
 									retryAt={message?.error?.retry_at}
 								/>
 								{#if limitedModelId && ['rate_limit', 'quota_exhausted'].includes(message.error.provider_limit) && isSavedChatId(chatId) && !readOnly && canBranch && isLastMessage && message.done && (!message.user_id || message.user_id === $user?.id) && ($user?.role === 'admin' || ($user?.permissions?.chat?.continue_response ?? true)) && localContinuationModels.length}
@@ -1598,9 +1624,10 @@
 												aria-label={$i18n.t('Continue Response')}
 												type="button"
 												id="continue-response-button"
+												disabled={continueModelCoolingDown}
 												class="{isLastMessage || ($settings?.highContrastMode ?? false)
 													? 'visible'
-													: 'hover-reveal'} inline-flex size-7 shrink-0 items-center justify-center p-1.5 hover:bg-base-1000/5 dark:hover:bg-base-0/5 rounded-lg dark:hover:text-base-400 hover:text-base-600 transition"
+													: 'hover-reveal'} inline-flex size-7 shrink-0 items-center justify-center p-1.5 hover:bg-base-1000/5 dark:hover:bg-base-0/5 rounded-lg dark:hover:text-base-400 hover:text-base-600 transition disabled:cursor-not-allowed disabled:opacity-50"
 												on:click={() => {
 													continueResponse(message);
 												}}
