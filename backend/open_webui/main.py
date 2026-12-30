@@ -1690,7 +1690,7 @@ async def chat_completion(
             detail=str(e),
         )
 
-    async def schedule_saved_continuation(process, run_metadata):
+    async def schedule_saved_continuation(process, run_metadata, target_model_id):
         """Reserve the live run under the chat lock, then start inference after commit."""
         chat_id = run_metadata['chat_id']
         message_id = run_metadata['message_id']
@@ -1722,6 +1722,22 @@ async def chat_completion(
                                 'message': 'This reply is already running or awaiting tool approval.',
                             },
                         )
+                error = message.get('error')
+                if (
+                    isinstance(error, dict)
+                    and error.get('provider_limit') in ('rate_limit', 'quota_exhausted')
+                    and error.get('provider_model_id') == target_model_id
+                    and type(error.get('retry_at')) is int
+                    and error['retry_at'] > time.time()
+                ):
+                    raise HTTPException(
+                        429,
+                        {
+                            'code': 'reply_provider_cooldown',
+                            'message': 'The provider asked to wait before retrying this model.',
+                            'retry_at': error['retry_at'],
+                        },
+                    )
                 # Keep the original start and partial output, including approval pauses.
                 response_meta.pop('response_ended_at', None)
                 response_meta['run_id'] = run_id
@@ -2009,7 +2025,7 @@ async def chat_completion(
                 or None,
             )
             if is_saved_chat_id(chat_id) and metadata.get('assistant_message_id'):
-                run_id, task = await schedule_saved_continuation(process, per_model_metadata)
+                run_id, task = await schedule_saved_continuation(process, per_model_metadata, target_model_id)
             elif is_internal:
                 subagent_results.append(await process())
                 continue
@@ -2059,7 +2075,7 @@ async def chat_completion(
             if is_saved_chat_id(metadata.get('chat_id')) and metadata.get('assistant_message_id'):
                 metadata['run_id'] = str(uuid4())
                 process = partial(process_chat, request, form_data, user, metadata, model, tasks)
-                _, task = await schedule_saved_continuation(process, metadata)
+                _, task = await schedule_saved_continuation(process, metadata, form_data['model'])
                 return await task
             return await process_chat(request, form_data, user, metadata, model, tasks)
         except HTTPException:

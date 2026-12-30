@@ -317,6 +317,20 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                     )
                     if text == 'Retry after delay':
                         assert started + 120 <= error['retry_at'] <= time.time() + 121
+                        continuation = {
+                            'model': MODEL,
+                            'messages': [],
+                            'stream': True,
+                            'chat_id': chat_id,
+                            'id': reply_id,
+                            'assistant_message_id': reply_id,
+                        }
+                        for session in ({}, {'session_id': socket.get_sid()}):
+                            blocked = client.post('/api/chat/completions', json=continuation | session)
+                            assert blocked.status_code == 429
+                            detail = blocked.json()['detail']
+                            assert detail['code'] == 'reply_provider_cooldown'
+                            assert detail['retry_at'] == error['retry_at']
                     elif text == 'Retry after date':
                         assert error['retry_at'] == 4102444800
                     else:
