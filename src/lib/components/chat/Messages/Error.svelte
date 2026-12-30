@@ -4,6 +4,7 @@
 	import Markdown from './Markdown.svelte';
 
 	export let content: unknown = '';
+	export let providerLimit: unknown = undefined;
 	export let retryAt: number | undefined = undefined;
 	const i18n = getContext<any>('i18n');
 	$: retryDate = Number.isFinite(retryAt) ? new Date(retryAt! * 1000) : null;
@@ -50,6 +51,11 @@
 	<div
 		class="markdown-prose min-w-0 text-[0.8125rem]! leading-5! text-base-500! dark:text-base-400! [&_p]:leading-5!"
 	>
+		{#if providerLimit === 'rate_limit'}
+			<p class="font-medium">{$i18n.t('The provider rate-limited this reply.')}</p>
+		{:else if providerLimit === 'quota_exhausted'}
+			<p class="font-medium">{$i18n.t('This provider ran out of quota.')}</p>
+		{/if}
 		<Markdown content={message} allowRemoteContent={false} editCodeBlock={false} />
 		{#if retryDate && Number.isFinite(retryDate.getTime())}
 			<p>

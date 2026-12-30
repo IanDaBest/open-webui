@@ -1057,6 +1057,7 @@
 							{#if message?.error}
 								<Error
 									content={message?.error?.content ?? message.content}
+									providerLimit={message?.error?.provider_limit}
 									retryAt={message?.error?.retry_at}
 								/>
 							{/if}
