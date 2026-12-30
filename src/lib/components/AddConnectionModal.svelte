@@ -42,6 +42,7 @@
 	let forwardCookies = false;
 
 	let connectionType = 'external';
+	let quotaPool = '';
 	let provider = '';
 	let prefixId = '';
 	let enable = true;
@@ -289,6 +290,7 @@
 				prefix_id: prefixId,
 				model_ids: modelIds,
 				connection_type: connectionType,
+				...(!ollama && quotaPool.trim() ? { quota_pool: quotaPool.trim() } : {}),
 				auth_type,
 				...(!ollama ? { forward_cookies: forwardCookies } : {}),
 				headers: headers ? JSON.parse(headers) : undefined,
@@ -318,6 +320,7 @@
 		headers = '';
 		enable = true;
 		connectionType = 'external';
+		quotaPool = '';
 		provider = '';
 		apiVersion = '';
 		apiType = '';
@@ -350,6 +353,8 @@
 				connectionType = connection.config?.connection_type ?? 'local';
 			} else {
 				connectionType = connection.config?.connection_type ?? 'external';
+				quotaPool =
+					typeof connection.config?.quota_pool === 'string' ? connection.config.quota_pool : '';
 				provider = connection.config?.provider ?? (connection.config?.azure ? 'azure' : '');
 				apiVersion = connection.config?.api_version ?? '';
 				apiType = connection.config?.api_type ?? '';
@@ -656,6 +661,28 @@
 						</div>
 
 						{#if showAdvanced}
+							{#if !ollama && connectionType !== 'local'}
+								<div class="mt-2 flex flex-col">
+									<label for="quota-pool-input" class="mb-0.5 text-xs text-base-500">
+										{$i18n.t('Quota pool')}
+									</label>
+									<input
+										id="quota-pool-input"
+										class={`w-full text-sm ${inputClass}`}
+										type="text"
+										bind:value={quotaPool}
+										maxlength="128"
+										autocomplete="off"
+										aria-describedby="quota-pool-description"
+									/>
+									<p id="quota-pool-description" class="mt-1 text-xs text-base-500">
+										{$i18n.t(
+											'Use the same non-secret label for connections that share a provider quota.'
+										)}
+									</p>
+								</div>
+							{/if}
+
 							{#if !ollama}
 								<div class="flex items-center justify-between gap-3 mt-2">
 									<div>
