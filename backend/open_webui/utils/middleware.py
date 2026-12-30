@@ -1467,6 +1467,9 @@ async def chat_completion_tools_handler(
 
 
 async def chat_web_search_handler(request: Request, form_data: dict, extra_params: dict, user):
+    if getattr(request.state, 'require_local_inference', False):
+        raise HTTPException(400, 'Local inference cannot use web search.')
+
     event_emitter = extra_params['__event_emitter__']
     await event_emitter(
         {

@@ -179,6 +179,9 @@ def _is_text_content_type(content_type: str) -> bool:
 
 
 async def get_content_from_url(request, url: str, *, config: dict | None = None) -> tuple[str, list]:
+    if getattr(request.state, 'require_local_inference', False):
+        raise HTTPException(400, 'Local inference cannot fetch web pages.')
+
     if config is None:
         config = await Config.get_many(
             'rag.content_extraction_engine',

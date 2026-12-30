@@ -2316,6 +2316,9 @@ async def search_web(
     blocking the event loop.
     """
 
+    if getattr(request.state, 'require_local_inference', False):
+        raise HTTPException(400, 'Local inference cannot use web search.')
+
     # TODO: add playwright to search the web
     if config is None:
         config = await Config.get_many(*RETRIEVAL_CONFIG_KEYS.values())
