@@ -333,6 +333,25 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                             assert detail['retry_at'] == error['retry_at']
                     elif text == 'Retry after date':
                         assert error['retry_at'] == 4102444800
+                        continuation = {
+                            'model': router_id,
+                            'messages': [],
+                            'stream': True,
+                            'chat_id': chat_id,
+                            'id': reply_id,
+                            'assistant_message_id': reply_id,
+                        }
+                        client.post(
+                            '/api/chat/completions', json=continuation | {'session_id': socket.get_sid()}
+                        ).raise_for_status()
+                        routed_limit = wait_event(events, chat_id, reply_id, 'chat:message:error')
+                        assert routed_limit['done']
+                        assert routed_limit['error'] == error
+
+                        blocked = client.post('/api/chat/completions', json=continuation)
+                        assert blocked.status_code == 429
+                        assert blocked.json()['detail']['code'] == 'reply_provider_cooldown'
+                        assert blocked.json()['detail']['retry_at'] == error['retry_at']
                     else:
                         assert 'retry_at' not in error
                     expected[chat_id, reply_id] = error
