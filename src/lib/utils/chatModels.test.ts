@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { activeModelCooldowns, chatModelIds, executionLabel, modelUnavailable } from './chatModels';
+import {
+	activeModelCooldowns,
+	chatModelIds,
+	executionLabel,
+	modelUnavailable,
+	rankLocalContinuationModels
+} from './chatModels';
 
 const cloud = { id: 'cloud', connection_type: 'external' };
 const local = { id: 'desktop', connection_type: 'local' };
@@ -54,4 +60,28 @@ it('expires per-model retry deadlines and ignores unstructured provider errors',
 		['second', 15000]
 	]);
 	expect(activeModelCooldowns(limit('second', 15), history, 15000).size).toBe(0);
+});
+
+it('orders local continuation choices by context fit, vision, and configured preference', () => {
+	const vision = { meta: { capabilities: { vision: true } } };
+	const candidates = [
+		{ id: 'small', context_length: 1000, info: vision },
+		{ id: 'unknown', info: vision },
+		{ id: 'text-only', context_length: 8192, info: { meta: { capabilities: { vision: false } } } },
+		{ id: 'default-vision', openai: { context_length: 8192 }, info: vision },
+		{ id: 'unverified-vision', context_length: 8192 },
+		{ id: 'preferred-vision', context_length: 8192, info: vision }
+	];
+	const ranked = rankLocalContinuationModels(candidates, {
+		hasImages: true,
+		estimatedTokens: 2000,
+		preferredIds: ['small', 'unverified-vision', 'preferred-vision']
+	});
+	expect(ranked.map(({ id }) => id)).toEqual([
+		'preferred-vision',
+		'default-vision',
+		'unverified-vision',
+		'unknown',
+		'small'
+	]);
 });

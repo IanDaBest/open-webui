@@ -38,7 +38,8 @@
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
 	import { isSavedChatId, isTemporaryChatId } from '$lib/utils/chatId';
-	import { activeModelCooldowns } from '$lib/utils/chatModels';
+	import { activeModelCooldowns, rankLocalContinuationModels } from '$lib/utils/chatModels';
+	import { estimateRequestTokens, hasContextImageAttachments } from '$lib/utils/contextUsage';
 	import { getCarriedSources } from '$lib/utils/citations';
 	import equal from 'fast-deep-equal';
 
@@ -255,7 +256,7 @@
 		}
 	}
 
-	$: localContinuationModels = ($models ?? []).filter(
+	$: availableLocalContinuationModels = ($models ?? []).filter(
 		(candidate) =>
 			candidate.id !== limitedModelId &&
 			!cooldowns.has(candidate.id) &&
@@ -270,6 +271,23 @@
 			!('pipe' in candidate && candidate.pipe) &&
 			!('pipeline' in candidate && candidate.pipeline)
 	);
+	$: localContinuationModels = (() => {
+		if (
+			!limitedModelId ||
+			!message?.done ||
+			!isLastMessage ||
+			!availableLocalContinuationModels.length
+		)
+			return [];
+		const messages = createMessagesList(history, message.id);
+		return rankLocalContinuationModels(availableLocalContinuationModels, {
+			hasImages: hasContextImageAttachments(messages),
+			estimatedTokens: estimateRequestTokens(messages, ''),
+			preferredIds: ($config?.default_models || $config?.fallback_default_models || '')
+				.split(',')
+				.map((id) => id.trim())
+		});
+	})();
 
 	$: parentMessage = history.messages[message?.parentId];
 	$: statusEntries = message?.statusHistory ?? [...(message?.status ? [message?.status] : [])];
