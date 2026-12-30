@@ -225,7 +225,10 @@
 	$: selectedModelName = selectedModel
 		? resolveLocalizedModelName(selectedModel, $i18n.language)
 		: message?.selectedModelId;
-	$: showSelectedModel = !!message?.selectedModelId && message?.strategy !== 'random';
+	$: showSelectedModel =
+		!!message?.selectedModelId &&
+		message.selectedModelId !== message.model &&
+		message?.strategy !== 'random';
 	$: responseTimestamp = message?.meta?.response_ended_at ?? message?.timestamp;
 
 	$: parentMessage = history.messages[message?.parentId];
