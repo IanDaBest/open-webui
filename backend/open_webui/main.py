@@ -1649,10 +1649,12 @@ async def chat_completion(
                                 log.exception('Failed to cancel chat.user_message timers for chat %s', chat_id)
 
                     if chat.user_id == user.id:
-                        selected_chat_models = user_message.get('models') or [
-                            assistant_message['model_id'] for assistant_message in message_ids
-                        ]
-                        chat_fields = {'models': selected_chat_models}
+                        chat_fields = {}
+                        # A continuation chooses a model for this reply only.
+                        if not assistant_message_id:
+                            chat_fields['models'] = user_message.get('models') or [
+                                assistant_message['model_id'] for assistant_message in message_ids
+                            ]
                         if metadata.get('files') is not None:
                             chat_fields['files'] = metadata['files']
                         # Rewriting the stored chat is slow on long chats; skip it when nothing changed.
