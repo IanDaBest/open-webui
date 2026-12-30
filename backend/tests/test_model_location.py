@@ -116,6 +116,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         ),
         'DEFAULT_MODELS': 'hosted',
         'ENABLE_CUSTOM_MODEL_FALLBACK': str(enabled),
+        'ENABLE_WEB_SEARCH': 'true',
     }
     with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False) as client:
         client.post('/api/v1/auths/signin', json=credentials).raise_for_status()
@@ -179,6 +180,14 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         local = select_default('desktop')
         assert local['available'] and local['local_fallback'] and local['connection_type'] == 'local'
         assert local['verified_local'] is False
+        denied_search = client.post(
+            '/api/chat/completions',
+            json={**turn, 'features': {'web_search': True}, 'params': {'function_calling': 'legacy'}},
+        )
+        assert denied_search.status_code == 400
+        assert denied_search.json()['detail'] == 'Local inference cannot use web search.'
+        assert not dispatched
+
         result = client.post('/api/chat/completions', json=turn)
         assert dispatched == ['/local/api/chat'], result.text
         assert result.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'

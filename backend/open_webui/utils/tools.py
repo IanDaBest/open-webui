@@ -913,6 +913,7 @@ async def get_builtin_tools(
     # Add web search tools if builtin category enabled AND enabled globally AND model has web_search capability
     if (
         is_builtin_tool_enabled('web_search')
+        and not getattr(request.state, 'require_local_inference', False)
         and config.get('web.search.enable')
         and get_model_capability('web_search')
         and features.get('web_search')
