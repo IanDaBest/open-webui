@@ -1769,7 +1769,11 @@ async def chat_completion(
                 check_reply_provider_cooldown(provider_cooldowns.get(target_model_id))
                 if provider_cooldowns:
                     response_meta['provider_cooldowns'] = [
-                        {key: error[key] for key in ('provider_model_id', 'provider_limit', 'retry_at')}
+                        {
+                            key: error[key]
+                            for key in ('provider_model_id', 'provider_limit', 'retry_at', 'provider_quota_pool')
+                            if key in error
+                        }
                         for error in provider_cooldowns.values()
                     ]
                 # Keep the original start and partial output, including approval pauses.
@@ -1788,9 +1792,14 @@ async def chat_completion(
             ready.set()
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None, *, provider_cooldowns=None):
-        if local_continuation or (fallback_model is not None and form_data['model'] == fallback_model['id']):
-            # Compare-mode runs share the original request. Scope the fallback restriction to its run.
-            state = {**request.scope.get('state', {}), 'require_local_inference': True}
+        require_local = local_continuation or (
+            fallback_model is not None and form_data['model'] == fallback_model['id']
+        )
+        if require_local or provider_cooldowns:
+            # Compare-mode runs share the original request. Keep per-reply policy in this run.
+            state = {**request.scope.get('state', {}), 'reply_provider_cooldowns': provider_cooldowns or {}}
+            if require_local:
+                state['require_local_inference'] = True
             request = Request({**request.scope, 'state': state}, receive=request.receive)
         error_detail = None
         provider_error = {}
