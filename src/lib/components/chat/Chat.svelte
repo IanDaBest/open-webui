@@ -5778,7 +5778,12 @@
 			content: errorMessage,
 			...(Number.isFinite(error?.retry_at) ? { retry_at: error.retry_at } : {}),
 			...(['rate_limit', 'quota_exhausted'].includes(error?.provider_limit)
-				? { provider_limit: error.provider_limit }
+				? {
+						provider_limit: error.provider_limit,
+						...(typeof error.provider_model_id === 'string'
+							? { provider_model_id: error.provider_model_id }
+							: {})
+					}
 				: {})
 		};
 		responseMessage.done = true;

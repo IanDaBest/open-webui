@@ -83,7 +83,7 @@ def provider(received=None):
                 self.end_headers()
                 delta = {'choices': [{'index': 0, 'delta': {'content': 'Before the error'}}]}
                 self.wfile.write(f'data: {json.dumps(delta)}\n\n'.encode())
-                error = {'error': {'code': code, 'message': 'Provider stream failed'}}
+                error = {'error': {'code': code, 'message': 'Provider stream failed', 'provider_model_id': 'untrusted'}}
                 self.wfile.write(f'data: {json.dumps(error)}\n\n'.encode())
                 self.wfile.write(b'data: [DONE]\n\n')
                 return
@@ -144,7 +144,7 @@ def authorize(editor, page):
     return editor.post(f'{SESSIONS}/exchange', json=exchange).raise_for_status().json()['token']
 
 
-def send(editor, socket, chat_id, parent, text):
+def send(editor, socket, chat_id, parent, text, *, model=MODEL):
     user_id, reply_id = str(uuid4()), str(uuid4())
     message = {
         'id': user_id,
@@ -152,13 +152,13 @@ def send(editor, socket, chat_id, parent, text):
         'content': text,
         'parentId': parent,
         'childrenIds': [reply_id],
-        'models': [MODEL],
+        'models': [model],
         'timestamp': int(time.time()),
     }
     payload = {
         'chat_id': chat_id,
         'session_id': socket.get_sid(),
-        'model': MODEL,
+        'model': model,
         'stream': True,
         'id': reply_id,
         'user_message': message,
@@ -287,18 +287,31 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
         with run_server(tmp_path, env) as url, httpx.Client(base_url=url, trust_env=False, timeout=15) as client:
             token = client.post('/api/v1/auths/signin', json=credentials).raise_for_status().json()['token']
             client.headers['Authorization'] = f'Bearer {token}'
+            router_id = 'editor-router-fixture'
+            client.post(
+                '/api/v1/configs/router_models',
+                json={
+                    'ROUTER_MODELS': [
+                        {'id': router_id, 'name': 'Editor router', 'meta': {'routes': [{'model_id': MODEL}]}}
+                    ]
+                },
+            ).raise_for_status()
+            models = client.get('/api/models', params={'refresh': True}).raise_for_status().json()['data']
+            assert router_id in {model['id'] for model in models}
             expected = {}
             with connect(url, token) as (socket, events):
                 for text in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
+                    model = router_id if text == 'Retry after date' else MODEL
                     chat_id = (
-                        client.post(f'{CHATS}/new', json={'chat': {'models': [MODEL]}}).raise_for_status().json()['id']
+                        client.post(f'{CHATS}/new', json={'chat': {'models': [model]}}).raise_for_status().json()['id']
                     )
                     started = time.time()
-                    _, reply_id, _ = send(client, socket, chat_id, None, text)
+                    _, reply_id, _ = send(client, socket, chat_id, None, text, model=model)
                     data = wait_event(events, chat_id, reply_id, 'chat:message:error')
                     assert data['done']
                     error = data['error']
                     assert error['content'] == 'Provider rate limit'
+                    assert error['provider_model_id'] == MODEL
                     assert error['provider_limit'] == (
                         'quota_exhausted' if text == 'Retry after date' else 'rate_limit'
                     )
@@ -348,6 +361,7 @@ def test_stream_limit_classification_preserves_partial_reply(tmp_path):
                         if data.get('error'):
                             assert data['error']['message'] == 'Provider stream failed'
                             assert data['error'].get('provider_limit') == expected
+                            assert data['error'].get('provider_model_id') == (MODEL if expected else None)
                             break
                     else:
                         pytest.fail('Stream error was not emitted')
@@ -362,6 +376,7 @@ def test_stream_limit_classification_preserves_partial_reply(tmp_path):
                 assert 'Before the error' in json.dumps(reply['output'])
                 assert reply['error']['content']['message'] == 'Provider stream failed'
                 assert reply['error'].get('provider_limit') == expected
+                assert reply['error'].get('provider_model_id') == (MODEL if expected else None)
                 assert sum(item['messages'][-1]['content'] == prompt for item in received) == 1
 
 

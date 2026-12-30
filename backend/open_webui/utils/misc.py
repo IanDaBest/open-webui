@@ -58,7 +58,7 @@ def get_provider_limit(error: object) -> str | None:
     return None
 
 
-def get_provider_error_metadata(response: object) -> dict:
+def get_provider_error_metadata(response: object, *, model_id: str | None = None) -> dict:
     """Normalize metadata for an inference call rejected with HTTP 429."""
     if getattr(response, 'status_code', None) != 429:
         return {}
@@ -72,6 +72,8 @@ def get_provider_error_metadata(response: object) -> dict:
     if isinstance(error, dict) and 'error' in error:
         error = error['error']
     result = {'provider_limit': get_provider_limit(error) or 'rate_limit'}
+    if model_id:
+        result['provider_model_id'] = model_id
     retry_at = get_provider_retry_at(response)
     if retry_at is not None:
         result['retry_at'] = retry_at

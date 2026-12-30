@@ -1802,11 +1802,11 @@ async def chat_completion(
                 try:
                     response = await chat_completion_handler(request, form_data, user)
                 except HTTPException as error:
-                    provider_error = get_provider_error_metadata(error)
+                    provider_error = get_provider_error_metadata(error, model_id=form_data['model'])
                     raise
 
                 if isinstance(response, Response) and response.status_code >= 400:
-                    provider_error = get_provider_error_metadata(response)
+                    provider_error = get_provider_error_metadata(response, model_id=form_data['model'])
                     error_detail = get_response_error_detail(response)
                     if metadata.get('session_id') and metadata.get('chat_id'):
                         return None
