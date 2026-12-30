@@ -68,6 +68,9 @@ async def process_pipeline_inlet_filter(request, payload, user, models):
     if not sorted_filters:
         return payload
 
+    if getattr(request.state, 'require_local_inference', False):
+        raise HTTPException(400, 'Local inference cannot use network pipeline filters.')
+
     async with aiohttp.ClientSession(trust_env=True) as session:
         for filter in sorted_filters:
             urlIdx = filter.get('urlIdx')
@@ -133,6 +136,9 @@ async def process_pipeline_outlet_filter(request, payload, user, models):
 
     if not sorted_filters:
         return payload
+
+    if getattr(request.state, 'require_local_inference', False):
+        raise HTTPException(400, 'Local inference cannot use network pipeline filters.')
 
     async with aiohttp.ClientSession(trust_env=True) as session:
         for filter in sorted_filters:
