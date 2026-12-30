@@ -19,6 +19,12 @@ def endpoints():
 
     class Provider(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == '/pipeline/v1/models':
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'data': [{'id': 'pipeline', 'pipeline': {'type': 'pipe'}}]}).encode())
+                return
             models = []
             if self.path.endswith('/api/tags'):
                 models = [{'name': 'shared', 'model': 'shared'}]
@@ -81,7 +87,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         'WEBUI_ADMIN_EMAIL': credentials['email'],
         'WEBUI_ADMIN_PASSWORD': credentials['password'],
         'ENABLE_OPENAI_API': 'true',
-        'OPENAI_API_BASE_URLS': f'{url}/v1;{url}/redirect/v1',
+        'OPENAI_API_BASE_URLS': f'{url}/v1;{url}/redirect/v1;{url}/pipeline/v1',
         'ENABLE_OLLAMA_API': 'true',
         'OLLAMA_BASE_URLS': f'{url}/local;{url}/remote;{url}/unspecified;{url}/redirect',
         'OLLAMA_API_CONFIGS': json.dumps(
@@ -92,6 +98,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
             {
                 '0': {'model_ids': ['hosted'], 'connection_type': 'external'},
                 '1': {'model_ids': ['redirected-openai'], 'connection_type': 'local'},
+                '2': {'connection_type': 'local'},
             }
         ),
         'DEFAULT_MODELS': 'hosted',
@@ -111,6 +118,7 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         assert not models['mixed']['explicitly_local']
         assert models['proxy']['connection_type'] == 'external'
         assert models['hosted']['connection_type'] == 'external'
+        assert models['pipeline']['connection_type'] == 'local' and models['pipeline']['pipeline']
         turn = {'model': 'offline', 'stream': False, 'messages': [{'role': 'user', 'content': 'Stay local'}]}
         settings = client.get('/api/v1/configs/models').raise_for_status().json()
 
@@ -120,7 +128,11 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
             data = client.get('/api/models').raise_for_status().json()['data']
             return next(row for row in data if row['id'] == 'offline')
 
-        blocked = ['hosted,desktop', 'proxy', 'shared', 'missing', 'unspecified', 'mixed'] if enabled else ['desktop']
+        blocked = (
+            ['hosted,desktop', 'proxy', 'shared', 'missing', 'unspecified', 'mixed', 'pipeline']
+            if enabled
+            else ['desktop']
+        )
         for model_id in blocked:
             assert select_default(model_id)['available'] is False
             result = client.post('/api/chat/completions', json=turn)

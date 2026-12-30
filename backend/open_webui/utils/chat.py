@@ -103,6 +103,18 @@ async def register_temporary_chat_session(redis, chat_id, user_id, session_id, s
     return True
 
 
+def is_verified_local_model(model: dict | None) -> bool:
+    """Identify a catalog model eligible for the local-only inference path."""
+    return bool(
+        model
+        and model.get('available') is not False
+        and model.get('connection_type') == 'local'
+        and model.get('owned_by') in ('openai', 'ollama')
+        and not any(model.get(key) for key in ('pipe', 'pipeline', 'router', 'owner_id'))
+        and (model.get('owned_by') != 'ollama' or model.get('explicitly_local') is True)
+    )
+
+
 # When the question has been asked, let silence not be the
 # answer. But if the answer must wait, let it come honest.
 async def dispatch_chat_completion(
@@ -138,13 +150,7 @@ async def dispatch_chat_completion(
     model = models.get(model_id)
     if model is None:
         raise Exception('Model not found')
-    if getattr(request.state, 'require_local_inference', False) and (
-        model.get('owned_by') not in ('ollama', 'openai')
-        or model.get('connection_type') != 'local'
-        or model.get('pipe')
-        or model.get('router')
-        or model.get('pipeline')
-    ):
+    if getattr(request.state, 'require_local_inference', False) and not is_verified_local_model(model):
         raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
 
     # Check if user has access to the model

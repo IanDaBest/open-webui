@@ -249,6 +249,7 @@ from open_webui.utils.chat import (
     register_temporary_chat_session,
     chat_completed as chat_completed_handler,
     get_temporary_chat,
+    is_verified_local_model,
 )
 from open_webui.utils.chat import (
     generate_chat_completion as chat_completion_handler,
@@ -860,14 +861,7 @@ async def local_model_fallback(models):
     defaults = (await Config.get('ui.default_models')) or ''
     first = next((item.strip() for item in defaults.split(',') if item.strip()), None)
     candidate = models.get(first) if first else None
-    if not candidate or candidate.get('available') is False or candidate.get('connection_type') != 'local':
-        return None
-    # A router or function can choose its own destination. Never infer locality from a provider name.
-    if candidate.get('owned_by') not in {'openai', 'ollama'} or candidate.get('pipe') or candidate.get('router'):
-        return None
-    if candidate.get('owned_by') == 'ollama' and not candidate.get('explicitly_local'):
-        return None
-    return candidate
+    return candidate if is_verified_local_model(candidate) else None
 
 
 @app.get('/api/models')
@@ -1188,12 +1182,7 @@ async def chat_completion(
         if local_continuation and (
             not is_saved_chat_id(form_data.get('chat_id'))
             or not form_data.get('assistant_message_id')
-            or model.get('available') is False
-            or model.get('connection_type') != 'local'
-            or model.get('owned_by') not in ('openai', 'ollama')
-            or model.get('pipe')
-            or model.get('pipeline')
-            or model.get('router')
+            or not is_verified_local_model(model)
         ):
             raise HTTPException(400, 'Choose an available local model to continue the saved reply.')
         if tether_model is None:
