@@ -2376,7 +2376,7 @@ async def report_mcp_unavailable(event_emitter, server_id, *, during_call=False)
     )
 
 
-async def process_chat_payload(request, form_data, user, metadata, model, *, saved_error=None):
+async def process_chat_payload(request, form_data, user, metadata, model, *, provider_cooldowns=None):
     # Ensure chat_id is always a string — external API clients may omit it.
     if not isinstance(metadata.get('chat_id'), str):
         metadata['chat_id'] = ''
@@ -2401,7 +2401,8 @@ async def process_chat_payload(request, form_data, user, metadata, model, *, sav
             raise HTTPException(status_code=404, detail='Model not found')
         if user.role == 'user':
             await check_model_access(user, selected_model)
-        check_reply_provider_cooldown(saved_error, selected_model_id)
+        if provider_cooldowns:
+            check_reply_provider_cooldown(provider_cooldowns.get(selected_model_id))
 
         model = selected_model
         form_data['model'] = selected_model_id

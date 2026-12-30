@@ -61,14 +61,19 @@ class ReplyProviderCooldown(HTTPException):
         )
 
 
-def check_reply_provider_cooldown(error: object, model_id: str) -> None:
-    if (
+def is_active_reply_provider_cooldown(error: object, now: float) -> bool:
+    return (
         isinstance(error, dict)
         and error.get('provider_limit') in ('rate_limit', 'quota_exhausted')
-        and error.get('provider_model_id') == model_id
+        and isinstance(error.get('provider_model_id'), str)
+        and bool(error['provider_model_id'])
         and type(error.get('retry_at')) is int
-        and error['retry_at'] > time.time()
-    ):
+        and error['retry_at'] > now
+    )
+
+
+def check_reply_provider_cooldown(error: object) -> None:
+    if is_active_reply_provider_cooldown(error, time.time()):
         raise ReplyProviderCooldown(error)
 
 

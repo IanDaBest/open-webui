@@ -279,6 +279,7 @@ from open_webui.utils.misc import (
     check_reply_provider_cooldown,
     get_provider_error_metadata,
     get_response_error_detail,
+    is_active_reply_provider_cooldown,
     merge_model_params,
 )
 from open_webui.utils.model_ids import strip_provider_model_prefix
@@ -1704,12 +1705,12 @@ async def chat_completion(
         redis = request.app.state.redis
         ready = asyncio.Event()
         committed = False
-        saved_error = None
+        provider_cooldowns = {}
 
         async def run():
             await ready.wait()
             if committed:
-                return await process(saved_error=saved_error)
+                return await process(provider_cooldowns=provider_cooldowns)
 
         try:
             async with Chats.edit_message_output(chat_id, message_id) as message:
@@ -1730,7 +1731,22 @@ async def chat_completion(
                             },
                         )
                 saved_error = message.get('error')
-                check_reply_provider_cooldown(saved_error, target_model_id)
+                now = time.time()
+                saved_cooldowns = response_meta.pop('provider_cooldowns', None)
+                if isinstance(saved_cooldowns, list):
+                    provider_cooldowns.update(
+                        (error['provider_model_id'], error)
+                        for error in saved_cooldowns
+                        if is_active_reply_provider_cooldown(error, now)
+                    )
+                if is_active_reply_provider_cooldown(saved_error, now):
+                    provider_cooldowns[saved_error['provider_model_id']] = saved_error
+                check_reply_provider_cooldown(provider_cooldowns.get(target_model_id))
+                if provider_cooldowns:
+                    response_meta['provider_cooldowns'] = [
+                        {key: error[key] for key in ('provider_model_id', 'provider_limit', 'retry_at')}
+                        for error in provider_cooldowns.values()
+                    ]
                 # Keep the original start and partial output, including approval pauses.
                 response_meta.pop('response_ended_at', None)
                 response_meta['run_id'] = run_id
@@ -1746,7 +1762,7 @@ async def chat_completion(
             # A rolled-back claim releases the waiting task without contacting a provider.
             ready.set()
 
-    async def process_chat(request, form_data, user, metadata, model, tasks=None, *, saved_error=None):
+    async def process_chat(request, form_data, user, metadata, model, tasks=None, *, provider_cooldowns=None):
         if fallback_model is not None and form_data['model'] == fallback_model['id']:
             # Compare-mode runs share the original request. Scope the fallback restriction to its run.
             state = {**request.scope.get('state', {}), 'require_local_inference': True}
@@ -1789,7 +1805,7 @@ async def chat_completion(
                 if metadata.get('assistant_message_id') and not is_saved_chat_id(metadata.get('chat_id')):
                     ctx = await build_chat_response_context(request, form_data, user, model, metadata, tasks, [])
                 form_data, metadata, events, paused = await process_chat_payload(
-                    request, form_data, user, metadata, model, saved_error=saved_error
+                    request, form_data, user, metadata, model, provider_cooldowns=provider_cooldowns
                 )
                 if paused:
                     return {'status': True, 'chat_id': metadata.get('chat_id'), 'paused': True}

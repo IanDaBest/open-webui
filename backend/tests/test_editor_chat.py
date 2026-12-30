@@ -22,6 +22,7 @@ import socketio
 from webui_server import BACKEND, run_server, server_env
 
 MODEL = 'editor-fixture'
+SECOND_MODEL = 'editor-second-fixture'
 CHATS = '/api/v1/chats'
 SESSIONS = '/api/v1/auths/sessions'
 
@@ -35,7 +36,15 @@ def provider(received=None):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(json.dumps({'data': [{'id': MODEL, 'object': 'model', 'owned_by': 'fixture'}]}).encode())
+            self.wfile.write(
+                json.dumps(
+                    {
+                        'data': [
+                            {'id': model, 'object': 'model', 'owned_by': 'fixture'} for model in (MODEL, SECOND_MODEL)
+                        ]
+                    }
+                ).encode()
+            )
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -331,6 +340,19 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                             detail = blocked.json()['detail']
                             assert detail['code'] == 'reply_provider_cooldown'
                             assert detail['retry_at'] == error['retry_at']
+                        client.post(
+                            '/api/chat/completions',
+                            json=continuation | {'model': SECOND_MODEL, 'session_id': socket.get_sid()},
+                        ).raise_for_status()
+                        second_error = wait_event(events, chat_id, reply_id, 'chat:message:error')['error']
+                        assert second_error['provider_model_id'] == SECOND_MODEL
+
+                        # The new provider error must not discard the first model's deadline.
+                        with httpx.Client(base_url=url, trust_env=False, headers=client.headers) as fresh:
+                            blocked = fresh.post('/api/chat/completions', json=continuation)
+                            assert blocked.status_code == 429
+                            assert blocked.json()['detail']['retry_at'] == error['retry_at']
+                        error = second_error
                     elif text == 'Retry after date':
                         assert error['retry_at'] == 4102444800
                         continuation = {
@@ -359,7 +381,11 @@ def test_provider_retry_time_survives_reconnect(tmp_path):
                 for (chat_id, reply_id), error in expected.items():
                     history = fresh.get(f'{CHATS}/{chat_id}').raise_for_status().json()['chat']['history']
                     assert history['messages'][reply_id]['error'] == error
-            for text in ('Retry after delay', 'Retry after date', 'Malformed retry time'):
+            assert [item['model'] for item in received if item['messages'][-1]['content'] == 'Retry after delay'] == [
+                MODEL,
+                SECOND_MODEL,
+            ]
+            for text in ('Retry after date', 'Malformed retry time'):
                 assert sum(item['messages'][-1]['content'] == text for item in received) == 1
 
 
