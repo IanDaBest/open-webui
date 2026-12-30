@@ -150,8 +150,12 @@ async def dispatch_chat_completion(
     model = models.get(model_id)
     if model is None:
         raise Exception('Model not found')
-    if getattr(request.state, 'require_local_inference', False) and not is_verified_local_model(model):
-        raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
+    if getattr(request.state, 'require_local_inference', False):
+        if not is_verified_local_model(model):
+            raise HTTPException(400, 'Local fallback is unavailable. Select another model to continue.')
+        from open_webui.utils.middleware import convert_url_images_to_base64
+
+        await convert_url_images_to_base64(form_data, user=user, local_only=True)
 
     # Check if user has access to the model
     if not bypass_filter and user.role == 'user':

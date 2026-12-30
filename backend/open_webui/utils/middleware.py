@@ -2069,7 +2069,7 @@ async def chat_completion_files_handler(
     return body, {'sources': sources}
 
 
-async def convert_url_images_to_base64(form_data, user=None):
+async def convert_url_images_to_base64(form_data, user=None, *, local_only=False):
     messages = form_data.get('messages', [])
 
     for message in messages:
@@ -2095,8 +2095,9 @@ async def convert_url_images_to_base64(form_data, user=None):
                 new_content.append(item)
                 continue
 
+            base64_data = None
             try:
-                base64_data = await get_image_base64_from_url(image_url, user=user)
+                base64_data = await get_image_base64_from_url(image_url, user=user, local_only=local_only)
                 if base64_data and isinstance(image_url_data, str):
                     new_content.append({**item, 'image_url': base64_data})
                 elif base64_data:
@@ -2115,15 +2116,18 @@ async def convert_url_images_to_base64(form_data, user=None):
                 log.debug('Error converting image URL to base64: %s', e)
                 new_content.append(item)
 
+            if local_only and not (base64_data and base64_data.startswith('data:image/')):
+                raise HTTPException(400, 'Local inference requires inline images or accessible local image files.')
+
         message['content'] = new_content
 
     return form_data
 
 
-async def get_resolved_image_parts(parts: list, user: Optional[UserModel]) -> list:
+async def get_resolved_image_parts(parts: list, user: Optional[UserModel], *, local_only=False) -> list:
     """Resolve image parts with the user's access and drop the ones that stay a file link."""
     message = {'content': parts}
-    await convert_url_images_to_base64({'messages': [message]}, user=user)
+    await convert_url_images_to_base64({'messages': [message]}, user=user, local_only=local_only)
     resolved_parts = []
     for part in message['content']:
         if isinstance(part, dict) and part.get('type') in ('image_url', 'input_image'):
@@ -2135,7 +2139,7 @@ async def get_resolved_image_parts(parts: list, user: Optional[UserModel]) -> li
     return resolved_parts
 
 
-async def apply_message_user_access(messages: list[dict], user: UserModel) -> None:
+async def apply_message_user_access(messages: list[dict], user: UserModel, *, local_only=False) -> None:
     """Strip user_id, resolve other users' images with their access and drop their files."""
     other_messages = []
     for message in messages:
@@ -2153,10 +2157,12 @@ async def apply_message_user_access(messages: list[dict], user: UserModel) -> No
         message_user = message_users.get(message_user_id)
         message.pop('files', None)
         if isinstance(message.get('content'), list):
-            message['content'] = await get_resolved_image_parts(message['content'], message_user) or ''
+            message['content'] = (
+                await get_resolved_image_parts(message['content'], message_user, local_only=local_only) or ''
+            )
         for item in message.get('output') or []:
             if isinstance(item, dict) and isinstance(item.get('output'), list):
-                item['output'] = await get_resolved_image_parts(item['output'], message_user)
+                item['output'] = await get_resolved_image_parts(item['output'], message_user, local_only=local_only)
 
 
 MESSAGE_REPLAY_KEYS = (
@@ -2497,7 +2503,9 @@ async def process_chat_payload(request, form_data, user, metadata, model, *, pro
                             ],
                         ]
 
-            await apply_message_user_access(db_messages, user)
+            await apply_message_user_access(
+                db_messages, user, local_only=getattr(request.state, 'require_local_inference', False)
+            )
 
     if regeneration_prompt:
         form_data['messages'].append({'role': 'user', 'content': regeneration_prompt})
@@ -2598,7 +2606,9 @@ async def process_chat_payload(request, form_data, user, metadata, model, *, pro
         except Exception:
             pass
 
-    form_data = await convert_url_images_to_base64(form_data, user=user)
+    form_data = await convert_url_images_to_base64(
+        form_data, user=user, local_only=getattr(request.state, 'require_local_inference', False)
+    )
 
     event_caller = await get_event_call(metadata)
 
@@ -3338,7 +3348,9 @@ async def process_chat_payload(request, form_data, user, metadata, model, *, pro
         form_data['messages'].extend(
             process_messages_with_output([assistant_message], reasoning_format=get_reasoning_format(model))
         )
-        await convert_url_images_to_base64(form_data, user=user)
+        await convert_url_images_to_base64(
+            form_data, user=user, local_only=getattr(request.state, 'require_local_inference', False)
+        )
 
     if ENABLE_FUNCTIONS:
         try:
@@ -3654,7 +3666,9 @@ async def resume_tool_calls(request, form_data, user, model, metadata, message) 
             ]
         ),
     }
-    await convert_url_images_to_base64(form_data, user=user)
+    await convert_url_images_to_base64(
+        form_data, user=user, local_only=getattr(request.state, 'require_local_inference', False)
+    )
     if ENABLE_FUNCTIONS:
         filter_functions = await get_filter_functions(request, model, metadata.get('filter_ids', []))
         if filter_functions:
@@ -6672,7 +6686,11 @@ async def streaming_chat_response_handler(response, ctx):
                                 summary_form_data = None
                                 if not filter_functions:
                                     summary_form_data = normalize_messages_for_model(
-                                        await convert_url_images_to_base64({**new_form_data}, user=user)
+                                        await convert_url_images_to_base64(
+                                            {**new_form_data},
+                                            user=user,
+                                            local_only=getattr(request.state, 'require_local_inference', False),
+                                        )
                                     )
                                 try:
                                     # Summarize the user's text, then restore source context for the model.
@@ -6731,7 +6749,11 @@ async def streaming_chat_response_handler(response, ctx):
                                     await emit_output()
                                 log.exception('Tool loop context compaction failed; keeping the current context')
 
-                        new_form_data = await convert_url_images_to_base64(new_form_data, user=user)
+                        new_form_data = await convert_url_images_to_base64(
+                            new_form_data,
+                            user=user,
+                            local_only=getattr(request.state, 'require_local_inference', False),
+                        )
 
                         if filter_functions:
                             new_form_data, _ = await process_filter_functions(

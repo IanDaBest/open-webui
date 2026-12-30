@@ -188,9 +188,54 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         assert denied_search.json()['detail'] == 'Local inference cannot use web search.'
         assert not dispatched
 
+        denied_image = client.post(
+            '/api/chat/completions',
+            json={
+                **turn,
+                'messages': [
+                    {
+                        'role': 'user',
+                        'content': [
+                            {'type': 'text', 'text': 'Describe the image'},
+                            {'type': 'image_url', 'image_url': {'url': 'https://example.invalid/image.png'}},
+                        ],
+                    }
+                ],
+            },
+        )
+        assert denied_image.status_code == 400
+        assert (
+            denied_image.json()['detail'] == 'Local inference requires inline images or accessible local image files.'
+        )
+        assert not dispatched
+
         result = client.post('/api/chat/completions', json=turn)
         assert dispatched == ['/local/api/chat'], result.text
         assert result.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        dispatched.clear()
+
+        inline = client.post(
+            '/api/chat/completions',
+            json={
+                **turn,
+                'messages': [
+                    {
+                        'role': 'user',
+                        'content': [
+                            {'type': 'text', 'text': 'Describe the image'},
+                            {
+                                'type': 'image_url',
+                                'image_url': {
+                                    'url': 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+                                },
+                            },
+                        ],
+                    }
+                ],
+            },
+        )
+        assert inline.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/local/api/chat']
 
 
 def test_disconnect_keeps_selection(tmp_path):
