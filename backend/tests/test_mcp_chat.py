@@ -109,7 +109,13 @@ def services(key, calls):
         return StreamingResponse(stream(), media_type='text/event-stream')
 
     app = mcp.streamable_http_app(stateless_http=True, json_response=True)
-    app.routes.extend([Route('/v1/models', models), Route('/v1/chat/completions', complete, methods=['POST'])])
+    app.routes.extend(
+        [
+            Route('/v1/models', models),
+            Route('/v1/chat/completions', complete, methods=['POST']),
+            Route('/local/v1/chat/completions', complete, methods=['POST']),
+        ]
+    )
 
     async def authenticated(scope, receive, send):
         if scope['type'] == 'http' and scope['path'] == '/mcp':
@@ -179,7 +185,13 @@ def workspace(tmp_path):
             'WEBUI_ADMIN_EMAIL': admin['email'],
             'WEBUI_ADMIN_PASSWORD': admin['password'],
             'ENABLE_OPENAI_API': 'true',
-            'OPENAI_API_BASE_URL': api + '/v1',
+            'OPENAI_API_BASE_URLS': f'{api}/v1;{api}/local/v1',
+            'OPENAI_API_CONFIGS': json.dumps(
+                {
+                    '0': {'model_ids': [MODEL], 'connection_type': 'external'},
+                    '1': {'model_ids': [REPLACEMENT_MODEL], 'connection_type': 'local'},
+                }
+            ),
             'OPENAI_API_KEY': 'model-key',
             'AIOHTTP_CLIENT_TIMEOUT_TOOL_SERVER': '1',
         }
@@ -244,20 +256,22 @@ def test_mcp_chat(workspace):
         assert reply['error']['provider_model_id'] == MODEL
         assert started + 120 <= reply['error']['retry_at'] <= time.time() + 121
         assert calls == ['Oslo', 'Invalid', 'Oslo', 'Oslo']
-        owner.post(
-            '/api/chat/completions',
-            json={
-                'model': REPLACEMENT_MODEL,
-                'stream': True,
-                'session_id': client.get_sid(),
-                'chat_id': limited_chat,
-                'id': reply['id'],
-                'assistant_message_id': reply['id'],
-                'messages': [],
-                'tool_ids': [SERVER],
-                'params': {'function_calling': 'native', 'tool_approval_mode': 'full'},
-            },
-        ).raise_for_status()
+        continuation = {
+            'model': REPLACEMENT_MODEL,
+            'stream': True,
+            'session_id': client.get_sid(),
+            'chat_id': limited_chat,
+            'id': reply['id'],
+            'assistant_message_id': reply['id'],
+            'messages': [],
+            'tool_ids': [SERVER],
+            'params': {'function_calling': 'native', 'tool_approval_mode': 'full'},
+            'local_continuation': True,
+        }
+        denied = owner.post('/api/chat/completions', json=continuation | {'model': MODEL})
+        assert denied.status_code == 400
+        assert 'available local model' in denied.json()['detail']
+        owner.post('/api/chat/completions', json=continuation).raise_for_status()
         continued = wait_for_reply(owner, limited_chat, reply['id'])
         assert continued['model'] == MODEL
         assert continued['selectedModelId'] == REPLACEMENT_MODEL
@@ -265,6 +279,7 @@ def test_mcp_chat(workspace):
         assert 'Oslo is sunny' in json.dumps(continued['output'])
         assert 'Pack sunglasses' in json.dumps(continued['output'])
         assert calls == ['Oslo', 'Invalid', 'Oslo', 'Oslo']
+        assert owner.post('/api/chat/completions', json=continuation).status_code == 409
 
 
 def test_delegated_access_and_revocation(workspace):

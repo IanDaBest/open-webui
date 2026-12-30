@@ -1118,8 +1118,11 @@ async def chat_completion(
         await get_all_models(request, user=user)
 
     model_id = form_data.get('model', None)
+    local_continuation = form_data.pop('local_continuation', False) is True
     set_audit_model(model_id)
     tasks = form_data.pop('background_tasks', None)
+    if local_continuation:
+        tasks = None
     normalize_machine_id(form_data)
 
     from open_webui.utils.machines import (
@@ -1182,6 +1185,17 @@ async def chat_completion(
                 raise Exception('Model not found')
 
         model = agent_model or tether_model or request.app.state.MODELS[model_id]
+        if local_continuation and (
+            not is_saved_chat_id(form_data.get('chat_id'))
+            or not form_data.get('assistant_message_id')
+            or model.get('available') is False
+            or model.get('connection_type') != 'local'
+            or model.get('owned_by') not in ('openai', 'ollama')
+            or model.get('pipe')
+            or model.get('pipeline')
+            or model.get('router')
+        ):
+            raise HTTPException(400, 'Choose an available local model to continue the saved reply.')
         if tether_model is None:
             model_info = await Models.get_model_by_id(model_id)
             missing_base_model = bool(
@@ -1189,6 +1203,8 @@ async def chat_completion(
             )
 
             if missing_base_model:
+                if local_continuation:
+                    raise HTTPException(400, 'Choose an available local model to continue the saved reply.')
                 fallback_model = await local_model_fallback(request.app.state.MODELS)
                 if fallback_model is None:
                     raise HTTPException(400, 'Model unavailable. Select another model to continue.')
@@ -1619,6 +1635,8 @@ async def chat_completion(
                             raise HTTPException(status_code=403, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
                         if len(message_ids) != 1 or message_ids[0].get('message_id') != assistant_message_id:
                             raise HTTPException(status_code=400, detail='Invalid response ID.')
+                        if local_continuation and message_ids[0].get('model_id') != model_id:
+                            raise HTTPException(400, 'Choose one local model to continue the saved reply.')
                         metadata['user_message_id'] = message.get('parentId')
                     else:
                         turn = await Chats.insert_chat_turn(chat_id, user, user_message, message_ids)
@@ -1731,6 +1749,13 @@ async def chat_completion(
                             },
                         )
                 saved_error = message.get('error')
+                if local_continuation and (
+                    not isinstance(saved_error, dict)
+                    or saved_error.get('provider_limit') not in ('rate_limit', 'quota_exhausted')
+                    or not saved_error.get('provider_model_id')
+                    or saved_error['provider_model_id'] == target_model_id
+                ):
+                    raise HTTPException(409, 'This reply no longer needs a local replacement.')
                 now = time.time()
                 saved_cooldowns = response_meta.pop('provider_cooldowns', None)
                 if isinstance(saved_cooldowns, list):
@@ -1763,7 +1788,7 @@ async def chat_completion(
             ready.set()
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None, *, provider_cooldowns=None):
-        if fallback_model is not None and form_data['model'] == fallback_model['id']:
+        if local_continuation or (fallback_model is not None and form_data['model'] == fallback_model['id']):
             # Compare-mode runs share the original request. Scope the fallback restriction to its run.
             state = {**request.scope.get('state', {}), 'require_local_inference': True}
             request = Request({**request.scope, 'state': state}, receive=request.receive)
@@ -1809,6 +1834,8 @@ async def chat_completion(
                 )
                 if paused:
                     return {'status': True, 'chat_id': metadata.get('chat_id'), 'paused': True}
+                if local_continuation and form_data['model'] != model_id:
+                    raise HTTPException(400, 'The selected local model is no longer available for this reply.')
                 # Titled after routing, on the model the router picked.
                 if is_new_chat and tasks and TASKS.TITLE_GENERATION in tasks and model.get('owned_by') == 'router':
                     title_tasks = {TASKS.TITLE_GENERATION: tasks.pop(TASKS.TITLE_GENERATION)}

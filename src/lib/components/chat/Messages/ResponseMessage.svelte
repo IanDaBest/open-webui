@@ -37,7 +37,7 @@
 	} from '$lib/utils';
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
-	import { isTemporaryChatId } from '$lib/utils/chatId';
+	import { isSavedChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { getCarriedSources } from '$lib/utils/citations';
 	import equal from 'fast-deep-equal';
 
@@ -230,6 +230,22 @@
 		message.selectedModelId !== message.model &&
 		message?.strategy !== 'random';
 	$: responseTimestamp = message?.meta?.response_ended_at ?? message?.timestamp;
+	let localModelId = '';
+	$: limitedModelId = message?.error?.provider_model_id;
+	$: localContinuationModels = ($models ?? []).filter(
+		(candidate) =>
+			candidate.id !== limitedModelId &&
+			candidate.available !== false &&
+			!candidate.local_fallback &&
+			!candidate.info?.meta?.hidden &&
+			candidate.connection_type === 'local' &&
+			(candidate.owned_by === 'openai' ||
+				(candidate.owned_by === 'ollama' &&
+					!candidate.ollama?.remote_host &&
+					!candidate.ollama?.remote_model)) &&
+			!('pipe' in candidate && candidate.pipe) &&
+			!('pipeline' in candidate && candidate.pipeline)
+	);
 
 	$: parentMessage = history.messages[message?.parentId];
 	$: statusEntries = message?.statusHistory ?? [...(message?.status ? [message?.status] : [])];
@@ -1063,6 +1079,41 @@
 									providerLimit={message?.error?.provider_limit}
 									retryAt={message?.error?.retry_at}
 								/>
+								{#if limitedModelId && ['rate_limit', 'quota_exhausted'].includes(message.error.provider_limit) && isSavedChatId(chatId) && !readOnly && canBranch && isLastMessage && message.done && (!message.user_id || message.user_id === $user?.id) && ($user?.role === 'admin' || ($user?.permissions?.chat?.continue_response ?? true)) && localContinuationModels.length}
+									<form
+										class="my-2 flex flex-wrap items-center gap-2 text-sm"
+										on:submit|preventDefault={() => {
+											if (
+												localContinuationModels.some((candidate) => candidate.id === localModelId)
+											) {
+												void continueResponse(message, localModelId);
+												localModelId = '';
+											}
+										}}
+									>
+										<select
+											aria-label={$i18n.t('Select a local model')}
+											class="min-w-0 max-w-full rounded-lg border border-base-200 bg-base-50 px-2 py-1.5 dark:border-base-700 dark:bg-base-900"
+											bind:value={localModelId}
+										>
+											<option value="">{$i18n.t('Select a local model')}</option>
+											{#each localContinuationModels as candidate (candidate.id)}
+												<option value={candidate.id}>
+													{resolveLocalizedModelName(candidate, $i18n.language)}
+												</option>
+											{/each}
+										</select>
+										<button
+											type="submit"
+											class="rounded-lg bg-base-100 px-3 py-1.5 hover:bg-base-200 disabled:opacity-50 dark:bg-base-800 dark:hover:bg-base-700"
+											disabled={!localContinuationModels.some(
+												(candidate) => candidate.id === localModelId
+											)}
+										>
+											{$i18n.t('Continue with local model')}
+										</button>
+									</form>
+								{/if}
 							{/if}
 
 							{#if citationSources && (model?.info?.meta?.capabilities?.citations ?? true)}
