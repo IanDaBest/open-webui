@@ -5234,19 +5234,24 @@ async def streaming_chat_response_handler(response, ctx):
                             },
                         )
 
-                async def record_stream_error(error):
+                async def record_stream_error(error, model_id):
                     # Only the provider's explicit codes can identify a limit for recovery.
                     provider_limit = get_provider_limit(error)
 
                     saved_error = {'content': error}
                     live_error = (
-                        {key: value for key, value in error.items() if key != 'provider_limit'}
+                        {
+                            key: value
+                            for key, value in error.items()
+                            if key not in ('provider_limit', 'provider_model_id')
+                        }
                         if isinstance(error, dict)
                         else error
                     )
                     if provider_limit:
-                        saved_error['provider_limit'] = provider_limit
-                        live_error['provider_limit'] = provider_limit
+                        limit_metadata = {'provider_limit': provider_limit, 'provider_model_id': model_id}
+                        saved_error.update(limit_metadata)
+                        live_error.update(limit_metadata)
                     if save_to_chat:
                         try:
                             await Chats.upsert_message_to_chat_by_id_and_message_id(
@@ -5270,7 +5275,8 @@ async def streaming_chat_response_handler(response, ctx):
                     finish_reason = None
                     prior_usage = usage
                     current_usage = {}
-                    form_data['model'] = current_form_data['model']
+                    stream_model_id = current_form_data['model']
+                    form_data['model'] = stream_model_id
 
                     delta_count = 0
                     delta_chunk_size = max(
@@ -5433,7 +5439,7 @@ async def streaming_chat_response_handler(response, ctx):
                                 raw_error = raw_obj.get('error') if isinstance(raw_obj, dict) else None
                                 if raw_error:
                                     finish_reason = 'failed'
-                                    await record_stream_error(raw_error)
+                                    await record_stream_error(raw_error, stream_model_id)
                             except Exception:
                                 pass
                             continue
@@ -5547,7 +5553,7 @@ async def streaming_chat_response_handler(response, ctx):
                                             log.error(
                                                 'Provider returned error (streaming): %s', response_metadata['error']
                                             )
-                                            await record_stream_error(response_metadata['error'])
+                                            await record_stream_error(response_metadata['error'], stream_model_id)
 
                                     await emit_response_completion_event(data)
 
@@ -5582,7 +5588,7 @@ async def streaming_chat_response_handler(response, ctx):
                                         if error:
                                             finish_reason = 'failed'
                                             log.error('Provider returned error (streaming): %s', error)
-                                            await record_stream_error(error)
+                                            await record_stream_error(error, stream_model_id)
                                         continue
 
                                     if choices[0].get('finish_reason'):
