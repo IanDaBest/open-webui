@@ -55,6 +55,12 @@ def services(key, calls):
             return JSONResponse({'choices': [{'message': {'role': 'assistant', 'content': 'Fixture'}}]})
         tools = [tool['function']['name'] for tool in body.get('tools', []) if tool['type'] == 'function']
         results = [m['content'] for m in body['messages'] if m['role'] == 'tool']
+        if results and any(m['role'] == 'user' and m['content'] == 'Limit after forecast' for m in body['messages']):
+            return JSONResponse(
+                {'error': {'message': 'Provider rate limit', 'code': 'rate_limit_exceeded'}},
+                status_code=429,
+                headers={'Retry-After': '120'},
+            )
         if len(results) == 1 and 'Choose a valid city' in str(results):
             function = {'name': 'weather_forecast', 'arguments': json.dumps({'city': 'Oslo'})}
             delta = {'tool_calls': [{'index': 0, 'id': 'correct_weather', 'type': 'function', 'function': function}]}
@@ -218,6 +224,15 @@ def test_mcp_chat(workspace):
         assert 'Choose a valid city' in output and 'Pack sunglasses' in output, output
         assert not warning(owner, chat)
         assert calls == ['Oslo', 'Invalid', 'Oslo']
+        started = time.time()
+        limited_chat, output = ask(owner, client, 'Limit after forecast')
+        assert 'Oslo is sunny' in output
+        history = owner.get(f'/api/v1/chats/{limited_chat}').raise_for_status().json()['chat']['history']
+        reply = history['messages'][history['currentId']]
+        assert reply['error']['provider_limit'] == 'rate_limit'
+        assert reply['error']['provider_model_id'] == MODEL
+        assert started + 120 <= reply['error']['retry_at'] <= time.time() + 121
+        assert calls == ['Oslo', 'Invalid', 'Oslo', 'Oslo']
 
 
 def test_delegated_access_and_revocation(workspace):

@@ -5163,8 +5163,8 @@ async def streaming_chat_response_handler(response, ctx):
 
                 return error if isinstance(error, (str, dict)) else str(error)
 
-            async def emit_message_error(error_content, provider_response=None):
-                error = {'content': error_content, **get_provider_error_metadata(provider_response)}
+            async def emit_message_error(error_content, provider_response=None, *, model_id=None):
+                error = {'content': error_content, **get_provider_error_metadata(provider_response, model_id=model_id)}
                 if save_to_chat:
                     await Chats.upsert_message_to_chat_by_id_and_message_id(
                         metadata['chat_id'],
@@ -5177,6 +5177,18 @@ async def streaming_chat_response_handler(response, ctx):
                         'data': {'error': error},
                     }
                 )
+
+            async def request_follow_up(payload):
+                try:
+                    response = await generate_chat_completion(request, payload, user, bypass_system_prompt=True)
+                except HTTPException as error:
+                    await emit_message_error(get_message_error_content(error), error, model_id=payload['model'])
+                    return None
+
+                if getattr(response, 'status_code', 200) >= 400:
+                    await emit_message_error(get_response_error_detail(response), response, model_id=payload['model'])
+                    return None
+                return response
 
             reasoning_tags_param = metadata.get('params', {}).get('reasoning_tags')
             DETECT_REASONING_TAGS = reasoning_tags_param is not False
@@ -6725,12 +6737,7 @@ async def streaming_chat_response_handler(response, ctx):
                             new_form_data = final_answer_payload(new_form_data)
                         new_form_data = normalize_messages_for_model(new_form_data)
 
-                        res = await generate_chat_completion(
-                            request,
-                            new_form_data,
-                            user,
-                            bypass_system_prompt=True,
-                        )
+                        res = await request_follow_up(new_form_data)
 
                         if isinstance(res, StreamingResponse):
                             # Reset response-relative output indices; keep prior output as the UI history prefix.
@@ -6755,15 +6762,12 @@ async def streaming_chat_response_handler(response, ctx):
                                 current_usage = await stream_body_handler(res, new_form_data)
                             finally:
                                 log_model_usage(request, user, form_data['model'], current_usage)
-                        elif getattr(res, 'status_code', 200) >= 400:
-                            await emit_message_error(get_message_error_content(get_response_error_detail(res)), res)
-                            break
                         else:
                             break
                     except Exception as e:
                         error_content = get_message_error_content(e)
                         log.exception('Tool-call continuation failed: %s', error_content)
-                        await emit_message_error(error_content, e if isinstance(e, HTTPException) else None)
+                        await emit_message_error(error_content)
                         break
 
                 if DETECT_CODE_INTERPRETER:
@@ -6921,27 +6925,19 @@ async def streaming_chat_response_handler(response, ctx):
 
                             new_form_data = normalize_messages_for_model(new_form_data)
 
-                            res = await generate_chat_completion(
-                                request,
-                                new_form_data,
-                                user,
-                                bypass_system_prompt=True,
-                            )
+                            res = await request_follow_up(new_form_data)
 
                             if isinstance(res, StreamingResponse):
                                 try:
                                     await stream_body_handler(res, new_form_data)
                                 finally:
                                     log_model_usage(request, user, form_data['model'], current_usage)
-                            elif getattr(res, 'status_code', 200) >= 400:
-                                await emit_message_error(get_message_error_content(get_response_error_detail(res)), res)
-                                break
                             else:
                                 break
                         except Exception as e:
                             error_content = get_message_error_content(e)
                             log.exception('Code interpreter continuation failed: %s', error_content)
-                            await emit_message_error(error_content, e if isinstance(e, HTTPException) else None)
+                            await emit_message_error(error_content)
                             break
 
                 # Mark all in-progress items as completed
