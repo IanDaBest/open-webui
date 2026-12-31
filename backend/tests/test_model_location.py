@@ -77,6 +77,8 @@ def endpoints():
                 response = {
                     'results': [{'index': i, 'relevance_score': 0.9} for i, _ in enumerate(body['documents'])],
                 }
+            elif self.path == '/knowledge/v1/vector_stores/vs_fixture/search':
+                response = {'data': [{'content': [{'text': 'Remote knowledge excerpt'}], 'score': 0.9}]}
             elif self.path == '/local/api/chat':
                 response = {
                     'model': body['model'],
@@ -292,6 +294,38 @@ def test_custom_model_fallback(tmp_path, endpoints, enabled):
         ordinary = client.post('/api/chat/completions', json={**hybrid_turn, 'model': 'desktop'})
         assert ordinary.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
         assert dispatched == ['/rerank', '/local/api/chat']
+
+        connection = (
+            client.post(
+                '/api/v1/knowledge/external/connections',
+                json={'name': 'Remote knowledge', 'provider': 'openai', 'endpoint': f'{provider_url}/knowledge/v1'},
+            )
+            .raise_for_status()
+            .json()
+        )
+        knowledge = (
+            client.post(
+                '/api/v1/knowledge/external/knowledge/create',
+                json={
+                    'name': 'Remote knowledge fixture',
+                    'connection_id': connection['id'],
+                    'source': {'name': 'vs_fixture'},
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        dispatched.clear()
+
+        knowledge_turn = {**turn, 'files': [{'type': 'collection', 'id': knowledge['id']}]}
+        restricted = client.post('/api/chat/completions', json=knowledge_turn)
+        assert restricted.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/local/api/chat']
+        dispatched.clear()
+
+        ordinary = client.post('/api/chat/completions', json={**knowledge_turn, 'model': 'desktop'})
+        assert ordinary.raise_for_status().json()['choices'][0]['message']['content'] == 'Local reply'
+        assert dispatched == ['/knowledge/v1/vector_stores/vs_fixture/search', '/local/api/chat']
 
 
 def test_disconnect_keeps_selection(tmp_path):
