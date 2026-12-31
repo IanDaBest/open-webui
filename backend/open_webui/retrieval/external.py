@@ -634,6 +634,9 @@ async def retrieve_external_knowledge_for_connection(
     count: int,
     user=None,
 ) -> dict:
+    if getattr(request.state, 'require_local_inference', False):
+        return {'documents': [[]], 'metadatas': [[]], 'distances': [[]]}
+
     auth_config = connection.get('auth_config') or {}
     if not connection.get('enabled', True):
         raise RuntimeError('External knowledge connection is disabled')
